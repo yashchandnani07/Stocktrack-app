@@ -72,7 +72,7 @@ export default function BottomNav() {
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-40 bg-card shadow-nav print:hidden">
+    <nav className="fixed bottom-0 inset-x-0 z-40 bg-paper/95 backdrop-blur shadow-nav print:hidden">
       <div className="mx-auto max-w-3xl flex">
         {tabs.map((tab) => {
           const active = isActive(tab.href);
@@ -81,7 +81,7 @@ export default function BottomNav() {
               key={tab.href}
               href={tab.href}
               className={`flex-1 min-h-[64px] pb-[env(safe-area-inset-bottom)] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
-                active ? "text-accent" : "text-faint"
+                active ? "text-white" : "text-faint"
               }`}
             >
               <Icon d={tab.icon} active={active} />

@@ -260,7 +260,7 @@ function NewEntryForm() {
           </svg>
         </button>
         <div className="min-w-0">
-          <h1 className="text-[22px] leading-7 font-bold text-ink">
+          <h1 className="text-[30px] leading-9 font-normal text-ink">
             {TITLES[entryType]}
           </h1>
           <p className="text-sm text-muted truncate">
@@ -285,8 +285,8 @@ function NewEntryForm() {
                 className={`min-h-[48px] rounded-xl text-[15px] font-semibold ${
                   entryType === t
                     ? t === "store_out"
-                      ? "bg-danger text-white"
-                      : "bg-accent text-white"
+                      ? "bg-[#BE3A34] text-white"
+                      : "bg-accent text-black"
                     : "text-muted active:bg-paper"
                 }`}
               >

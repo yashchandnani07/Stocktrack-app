@@ -38,18 +38,18 @@ export function Button({
   type?: "button" | "submit";
 }) {
   const styles: Record<ButtonVariant, string> = {
-    primary: "bg-accent text-white active:bg-accent-dark",
-    danger: "bg-danger text-white active:opacity-90",
-    dark: "bg-ink text-white active:opacity-90",
+    primary: "bg-white text-black active:bg-zinc-200",
+    danger: "bg-[#BE3A34] text-white active:opacity-90",
+    dark: "bg-[#26262B] text-white border border-line active:opacity-90",
     outline: "bg-card text-ink border border-line active:bg-paper",
-    ghost: "bg-transparent text-accent active:bg-accent-soft",
+    ghost: "bg-transparent text-ink active:bg-card",
   };
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className={`min-h-[48px] px-5 rounded-xl font-semibold text-[15px] inline-flex items-center justify-center gap-2 transition-opacity disabled:opacity-40 ${styles[variant]} ${className}`}
+      className={`min-h-[52px] px-6 rounded-full font-semibold text-[15px] inline-flex items-center justify-center gap-2 transition-opacity disabled:opacity-40 ${styles[variant]} ${className}`}
     >
       {children}
     </button>
@@ -70,7 +70,7 @@ export function Chip({
       onClick={onClick}
       className={`shrink-0 min-h-[40px] px-4 rounded-full text-sm font-semibold border transition-colors ${
         active
-          ? "bg-ink text-white border-ink"
+          ? "bg-white text-black border-white"
           : "bg-card text-muted border-line active:bg-paper"
       }`}
     >
@@ -110,7 +110,7 @@ export function SearchInput({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        className="w-full min-h-[48px] pl-11 pr-4 rounded-xl bg-card border border-line text-[15px] text-ink placeholder:text-faint outline-none focus:border-accent"
+        className="w-full min-h-[48px] pl-11 pr-4 rounded-xl bg-card border border-line text-[15px] text-ink placeholder:text-faint outline-none focus:border-white/40"
       />
     </div>
   );
@@ -137,7 +137,7 @@ export function Field({
 }
 
 export const inputClass =
-  "w-full min-h-[48px] px-4 rounded-xl bg-card border border-line text-[15px] text-ink placeholder:text-faint outline-none focus:border-accent";
+  "w-full min-h-[48px] px-4 rounded-xl bg-card border border-line text-[15px] text-ink placeholder:text-faint outline-none focus:border-white/40";
 
 export function Sheet({
   open,
@@ -156,11 +156,11 @@ export function Sheet({
       <button
         aria-label="Close"
         onClick={onClose}
-        className="absolute inset-0 bg-ink/45"
+        className="absolute inset-0 bg-black/70"
       />
       <div className="relative w-full sm:max-w-lg max-h-[88dvh] flex flex-col bg-paper rounded-t-3xl sm:rounded-3xl shadow-sheet animate-sheet-up">
         <div className="flex items-center justify-between px-5 pt-5 pb-3">
-          <h2 className="text-lg font-bold text-ink">{title}</h2>
+          <h2 className="text-[22px] font-medium text-ink">{title}</h2>
           <button
             onClick={onClose}
             aria-label="Close"
@@ -211,9 +211,9 @@ export function PageHeader({
   right?: React.ReactNode;
 }) {
   return (
-    <header className="px-4 pt-5 pb-3 flex items-start justify-between gap-3">
+    <header className="px-4 pt-6 pb-3 flex items-start justify-between gap-3">
       <div>
-        <h1 className="text-[22px] leading-7 font-bold text-ink">{title}</h1>
+        <h1 className="text-[32px] leading-9 font-normal text-ink">{title}</h1>
         {subtitle && <p className="text-sm text-muted mt-0.5">{subtitle}</p>}
       </div>
       {right}

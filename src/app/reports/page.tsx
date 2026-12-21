@@ -30,7 +30,7 @@ function BackHeader({ subtitle }: { subtitle?: string }) {
         </svg>
         Stock
       </Link>
-      <h1 className="text-[22px] leading-7 font-bold text-ink mt-1">Reports</h1>
+      <h1 className="text-[32px] leading-9 font-normal text-ink mt-1">Reports</h1>
       {subtitle && <p className="text-sm text-muted mt-0.5">{subtitle}</p>}
     </header>
   );
@@ -155,7 +155,7 @@ export default function ReportsPage() {
                 onClick={() => setPreset(p.id)}
                 className={`min-h-[44px] px-1 rounded-full text-[13px] font-semibold whitespace-nowrap border transition-colors ${
                   preset === p.id
-                    ? "bg-ink text-white border-ink"
+                    ? "bg-white text-black border-white"
                     : "bg-card text-muted border-line active:bg-paper"
                 }`}
               >
@@ -177,7 +177,7 @@ export default function ReportsPage() {
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
                   Sales
                 </p>
-                <p className="text-[17px] font-bold text-ink mt-1 break-words">
+                <p className="font-serif text-[24px] leading-7 font-normal text-ink mt-1 break-words">
                   {formatINR(summary.totalSales)}
                 </p>
               </div>
@@ -185,7 +185,7 @@ export default function ReportsPage() {
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
                   Purchase
                 </p>
-                <p className="text-[17px] font-bold text-ink mt-1 break-words">
+                <p className="font-serif text-[24px] leading-7 font-normal text-ink mt-1 break-words">
                   {formatINR(summary.totalPurchase)}
                 </p>
               </div>
@@ -194,7 +194,7 @@ export default function ReportsPage() {
                   Profit
                 </p>
                 <p
-                  className={`text-[17px] font-bold mt-1 break-words ${
+                  className={`font-serif text-[24px] leading-7 font-normal mt-1 break-words ${
                     summary.totalProfit < 0 ? "text-danger" : "text-accent"
                   }`}
                 >
@@ -209,7 +209,7 @@ export default function ReportsPage() {
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
                     {ENTRY_TYPE_LABEL[t]}
                   </p>
-                  <p className="text-[16px] font-bold text-ink mt-0.5">
+                  <p className="font-serif text-[22px] font-normal text-ink mt-0.5">
                     {formatQty(entryCounts[t])}
                     <span className="text-[12px] font-semibold text-muted">
                       {" "}

@@ -103,7 +103,7 @@ export default function PartyFormSheet({
                   aria-pressed={active}
                   className={`min-h-[48px] rounded-xl border text-[15px] font-semibold transition-colors ${
                     active
-                      ? "bg-accent text-white border-accent"
+                      ? "bg-accent text-black border-accent"
                       : "bg-card text-muted border-line active:bg-paper"
                   }`}
                 >

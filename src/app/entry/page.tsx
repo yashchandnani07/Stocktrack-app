@@ -292,7 +292,7 @@ export default function EntryPage() {
               <>
                 <Link
                   href="/entry/new?type=purchase"
-                  className="flex-1 min-h-[52px] rounded-xl bg-danger text-white font-semibold text-[15px] inline-flex items-center justify-center active:opacity-90"
+                  className="flex-1 min-h-[52px] rounded-xl bg-[#BE3A34] text-white font-semibold text-[15px] inline-flex items-center justify-center active:opacity-90"
                 >
                   Purchase
                 </Link>
@@ -300,7 +300,7 @@ export default function EntryPage() {
                   type="button"
                   aria-label="New entry"
                   onClick={() => setSheetOpen(true)}
-                  className="shrink-0 w-[52px] h-[52px] rounded-full bg-ink text-white flex items-center justify-center active:opacity-90"
+                  className="shrink-0 w-[52px] h-[52px] rounded-full bg-white text-black flex items-center justify-center active:opacity-90"
                 >
                   <svg
                     width="24"
@@ -317,7 +317,7 @@ export default function EntryPage() {
                 </button>
                 <Link
                   href="/entry/new?type=sale"
-                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
                 >
                   Sales / Bill
                 </Link>
@@ -326,13 +326,13 @@ export default function EntryPage() {
               <>
                 <Link
                   href="/entry/new?type=store_in"
-                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
                 >
                   Stock In
                 </Link>
                 <Link
                   href="/entry/new?type=store_out"
-                  className="flex-1 min-h-[52px] rounded-xl bg-danger text-white font-semibold text-[15px] inline-flex items-center justify-center active:opacity-90"
+                  className="flex-1 min-h-[52px] rounded-xl bg-[#BE3A34] text-white font-semibold text-[15px] inline-flex items-center justify-center active:opacity-90"
                 >
                   Stock Out
                 </Link>

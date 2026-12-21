@@ -175,7 +175,7 @@ export default function PartySheet({
                       onClick={() => setType(t)}
                       className={`min-h-[44px] px-2 rounded-xl text-sm font-semibold border ${
                         type === t
-                          ? "bg-accent text-white border-accent"
+                          ? "bg-accent text-black border-accent"
                           : "bg-card text-muted border-line active:bg-paper"
                       }`}
                     >
