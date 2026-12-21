@@ -189,7 +189,7 @@ function EntryDetail({ id }: { id: string }) {
 
       <div className="flex items-start justify-between gap-3 mt-1">
         <div>
-          <h1 className="text-[22px] leading-7 font-bold text-ink">
+          <h1 className="text-[30px] leading-9 font-normal text-ink">
             {ENTRY_TYPE_LABEL[entry.type]} · {entry.number}
           </h1>
           <p className="text-sm text-muted mt-0.5">

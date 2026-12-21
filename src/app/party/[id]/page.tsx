@@ -64,7 +64,7 @@ export default function PartyDetailPage({
             <div className="px-5 pb-5 -mt-6">
               <Link
                 href="/party"
-                className="w-full min-h-[48px] px-5 rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                className="w-full min-h-[48px] px-5 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
               >
                 Back to Party list
               </Link>
@@ -113,7 +113,7 @@ export default function PartyDetailPage({
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-[20px] leading-6 font-bold text-ink break-words">
+                <h1 className="text-[30px] leading-9 font-normal text-ink break-words">
                   {party.name}
                 </h1>
                 <PartyTypePill type={party.type} />
@@ -156,14 +156,14 @@ export default function PartyDetailPage({
         <div className="grid grid-cols-2 gap-3">
           <Link
             href={`/entry/new?type=purchase&party=${party.id}`}
-            className="min-h-[52px] px-4 rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center gap-2 active:bg-accent-dark"
+            className="min-h-[52px] px-4 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center gap-2 active:bg-accent-dark"
           >
             <PlusIcon />
             New Purchase
           </Link>
           <Link
             href={`/entry/new?type=sale&party=${party.id}`}
-            className="min-h-[52px] px-4 rounded-xl bg-ink text-white font-semibold text-[15px] inline-flex items-center justify-center gap-2 active:opacity-90"
+            className="min-h-[52px] px-4 rounded-xl bg-white text-black font-semibold text-[15px] inline-flex items-center justify-center gap-2 active:opacity-90"
           >
             <PlusIcon />
             New Sale

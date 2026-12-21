@@ -135,7 +135,7 @@ function ItemsPageInner() {
             <div className="px-6 pb-8 flex justify-center">
               <Link
                 href="/"
-                className="min-h-[48px] px-5 rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                className="min-h-[48px] px-5 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
               >
                 Back to Stock
               </Link>
