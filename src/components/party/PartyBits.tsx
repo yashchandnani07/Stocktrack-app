@@ -2,18 +2,8 @@
 
 import Link from "next/link";
 import { Card, PageHeader } from "@/components/ui";
-import type { PartyType } from "@/lib/types";
-import { PARTY_TYPE_LABEL } from "./party";
 
-export function PartyTypePill({ type }: { type: PartyType }) {
-  return (
-    <span className="shrink-0 inline-flex items-center min-h-[26px] px-2.5 rounded-full bg-accent-soft text-accent-dark text-xs font-bold">
-      {PARTY_TYPE_LABEL[type]}
-    </span>
-  );
-}
-
-/** Shown to staff — parties (and their money totals) are owner-only. */
+/** Shown to staff — party management is owner-only. */
 export function PartyStaffBlocked() {
   return (
     <div>
@@ -28,7 +18,7 @@ export function PartyStaffBlocked() {
           </p>
           <Link
             href="/"
-            className="mt-4 min-h-[48px] px-5 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+            className="mt-4 min-h-[48px] px-5 rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
           >
             Go to Stock
           </Link>

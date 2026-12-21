@@ -7,7 +7,7 @@ import {
   nextEntryNumber,
   useStore,
 } from "@/lib/store";
-import { formatINR, formatQty, toDateInputValue } from "@/lib/format";
+import { formatQty, toDateInputValue } from "@/lib/format";
 import type { EntryType } from "@/lib/types";
 import {
   Button,
@@ -19,37 +19,29 @@ import {
 import PartySheet from "@/components/new-entry/PartySheet";
 import ItemPickerSheet from "@/components/new-entry/ItemPickerSheet";
 import {
-  defaultRate,
-  lineTotal,
-  linesTotal,
+  linesQtyTotal,
   makeLine,
   parseNum,
   type DraftLine,
 } from "@/components/new-entry/shared";
 
 const TITLES: Record<EntryType, string> = {
-  purchase: "New Purchase Entry",
   store_in: "Stock In",
-  sale: "New Sale / Bill",
   store_out: "Stock Out",
 };
 
 const HELPERS: Record<EntryType, string> = {
-  purchase: "Stock bought from a supplier. This adds to your stock.",
-  store_in: "Stock coming into the store without a purchase bill.",
-  sale: "Stock sold to a customer. This reduces your stock.",
-  store_out: "Stock going out of the store without a sale bill.",
+  store_in: "Stock coming into the store. This adds to your stock.",
+  store_out: "Stock going out of the store. This reduces your stock.",
 };
 
 const NUMBER_LABEL: Record<EntryType, string> = {
-  purchase: "Purchase number",
   store_in: "Stock in number",
-  sale: "Bill number",
   store_out: "Stock out number",
 };
 
 function isEntryType(v: string | null): v is EntryType {
-  return v === "purchase" || v === "store_in" || v === "sale" || v === "store_out";
+  return v === "store_in" || v === "store_out";
 }
 
 function timeInputValue(d: Date): string {
@@ -80,7 +72,7 @@ function NewEntryForm() {
     state.businesses.find((b) => b.id === businessId) ?? state.businesses[0];
   const noWarehouse = !isOwner && !permissions.assignedBusinessId;
 
-  const [entryType, setEntryType] = useState<EntryType>("purchase");
+  const [entryType, setEntryType] = useState<EntryType>("store_in");
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [partyId, setPartyId] = useState<string | null>(null);
   const [date, setDate] = useState(() => toDateInputValue(new Date()));
@@ -98,7 +90,7 @@ function NewEntryForm() {
   useEffect(() => {
     if (!hydrated || ready) return;
     const requested = searchParams.get("type");
-    let type: EntryType = isEntryType(requested) ? requested : "purchase";
+    let type: EntryType = isEntryType(requested) ? requested : "store_in";
     if (!permissions.allowedEntryTypes.includes(type)) type = "store_in";
     setEntryType(type);
 
@@ -118,7 +110,7 @@ function NewEntryForm() {
         (i) => i.id === itemParam && i.businessId === businessId
       );
       if (item) {
-        setLines([makeLine(item, type)]);
+        setLines([makeLine(item)]);
         focusItemId.current = item.id;
       }
     }
@@ -135,16 +127,10 @@ function NewEntryForm() {
     focusItemId.current = null;
   }, [ready, lines]);
 
-  const toggleTypes: EntryType[] = !isOwner
-    ? ["store_in", "store_out"]
-    : entryType === "purchase" || entryType === "store_in"
-      ? ["purchase", "store_in"]
-      : ["sale", "store_out"];
+  const toggleTypes: EntryType[] = ["store_in", "store_out"];
 
-  const toggleLabel = (t: EntryType): string => {
-    if (!isOwner) return t === "store_in" ? "Stock In" : "Stock Out";
-    return { purchase: "Purchase", store_in: "Store In", sale: "Sale", store_out: "Store Out" }[t];
-  };
+  const toggleLabel = (t: EntryType): string =>
+    t === "store_in" ? "Stock In" : "Stock Out";
 
   const autoNumber = nextEntryNumber(state, businessId, entryType);
   const entryNumber = numberOverride?.trim() ? numberOverride.trim() : autoNumber;
@@ -152,9 +138,8 @@ function NewEntryForm() {
   const party = partyId
     ? state.parties.find((p) => p.id === partyId) ?? null
     : null;
-  const partyOptional = entryType === "store_in" || entryType === "store_out";
-  const grandTotal = linesTotal(lines);
-  const isOut = entryType === "sale" || entryType === "store_out";
+  const totalQty = linesQtyTotal(lines);
+  const isOut = entryType === "store_out";
 
   const itemById = useMemo(
     () => new Map(state.items.map((i) => [i.id, i])),
@@ -167,15 +152,6 @@ function NewEntryForm() {
     setNumberOverride(null);
     setEditingNumber(false);
     setError("");
-    if (!isOwner) {
-      // Staff rates are silent: re-derive from the new direction's price.
-      setLines((prev) =>
-        prev.map((l) => {
-          const item = itemById.get(l.itemId);
-          return item ? { ...l, rate: String(defaultRate(item, type)) } : l;
-        })
-      );
-    }
   }
 
   function updateLine(itemId: string, patch: Partial<DraftLine>) {
@@ -203,10 +179,6 @@ function NewEntryForm() {
         document.getElementById(`qty-${line.itemId}`)?.focus();
         return;
       }
-      if (isOwner && parseNum(line.rate) < 0) {
-        setError(`Rate cannot be negative for ${item?.name ?? "the item"}.`);
-        return;
-      }
     }
     const when = new Date(`${date}T${time || "00:00"}`);
     if (!date || Number.isNaN(when.getTime())) {
@@ -218,18 +190,10 @@ function NewEntryForm() {
     const res = await actions.addEntry({
       type: entryType,
       partyId,
-      lines: lines.map((l) => {
-        const item = itemById.get(l.itemId);
-        return {
-          itemId: l.itemId,
-          qty: parseNum(l.qty),
-          rate: isOwner
-            ? parseNum(l.rate)
-            : item
-              ? defaultRate(item, entryType)
-              : 0,
-        };
-      }),
+      lines: lines.map((l) => ({
+        itemId: l.itemId,
+        qty: parseNum(l.qty),
+      })),
       date: when.toISOString(),
       number: isOwner && numberOverride?.trim() ? numberOverride.trim() : undefined,
     });
@@ -260,7 +224,7 @@ function NewEntryForm() {
           </svg>
         </button>
         <div className="min-w-0">
-          <h1 className="text-[30px] leading-9 font-normal text-ink">
+          <h1 className="text-[22px] leading-7 font-bold text-ink">
             {TITLES[entryType]}
           </h1>
           <p className="text-sm text-muted truncate">
@@ -285,8 +249,8 @@ function NewEntryForm() {
                 className={`min-h-[48px] rounded-xl text-[15px] font-semibold ${
                   entryType === t
                     ? t === "store_out"
-                      ? "bg-[#BE3A34] text-white"
-                      : "bg-accent text-black"
+                      ? "bg-danger text-white"
+                      : "bg-accent text-white"
                     : "text-muted active:bg-paper"
                 }`}
               >
@@ -360,7 +324,7 @@ function NewEntryForm() {
 
         {/* Party */}
         <Card className="p-4">
-          <Field label={partyOptional ? "Party (optional)" : "Party"}>
+          <Field label="Party (optional)">
             <button
               onClick={() => setPartySheetOpen(true)}
               className="w-full min-h-[52px] px-4 rounded-xl bg-card border border-line flex items-center justify-between gap-3 text-left active:bg-paper"
@@ -431,9 +395,7 @@ function NewEntryForm() {
                         </svg>
                       </button>
                     </div>
-                    <div
-                      className={`grid gap-2 mt-2 ${isOwner ? "grid-cols-2" : "grid-cols-1"}`}
-                    >
+                    <div className="mt-2">
                       <label className="block">
                         <span className="block text-xs font-semibold text-muted mb-1">
                           Quantity ({item.unit})
@@ -453,39 +415,11 @@ function NewEntryForm() {
                           className={inputClass}
                         />
                       </label>
-                      {isOwner && (
-                        <label className="block">
-                          <span className="block text-xs font-semibold text-muted mb-1">
-                            Rate (₹)
-                          </span>
-                          <input
-                            value={line.rate}
-                            onChange={(e) =>
-                              updateLine(item.id, { rate: e.target.value })
-                            }
-                            onFocus={(e) => e.target.select()}
-                            placeholder="0"
-                            type="number"
-                            inputMode="decimal"
-                            min="0"
-                            step="any"
-                            className={inputClass}
-                          />
-                        </label>
-                      )}
                     </div>
                     {overStock && (
                       <p className="text-[13px] font-medium text-danger mt-2">
                         Only {formatQty(avail)} {item.unit} in stock.
                       </p>
-                    )}
-                    {isOwner && (
-                      <div className="flex items-center justify-between mt-2.5">
-                        <span className="text-[13px] text-muted">Line total</span>
-                        <span className="text-[15px] font-bold text-ink">
-                          {formatINR(lineTotal(line))}
-                        </span>
-                      </div>
                     )}
                   </div>
                 );
@@ -504,11 +438,11 @@ function NewEntryForm() {
 
         {/* Save bar (sticky above the bottom nav) */}
         <div className="sticky bottom-[76px] z-30 -mx-4 px-4 py-3 bg-paper/95 border-t border-line">
-          {isOwner && (
+          {lines.length > 0 && (
             <div className="flex items-center justify-between mb-2.5 px-1">
-              <span className="text-sm font-medium text-muted">Grand total</span>
+              <span className="text-sm font-medium text-muted">Total qty</span>
               <span className="text-lg font-bold text-ink">
-                {formatINR(grandTotal)}
+                {formatQty(totalQty)}
               </span>
             </div>
           )}
@@ -527,7 +461,6 @@ function NewEntryForm() {
         open={partySheetOpen}
         onClose={() => setPartySheetOpen(false)}
         businessId={businessId}
-        entryType={entryType}
         selectedId={partyId}
         onSelect={setPartyId}
       />
@@ -535,7 +468,6 @@ function NewEntryForm() {
         open={itemSheetOpen}
         onClose={() => setItemSheetOpen(false)}
         businessId={businessId}
-        entryType={entryType}
         lines={lines}
         onDone={setLines}
       />

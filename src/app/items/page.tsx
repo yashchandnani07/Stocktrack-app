@@ -8,7 +8,7 @@ import {
   availableStock,
   categoryItemCount,
 } from "@/lib/store";
-import { formatINR, formatQty } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 import BusinessSwitcher from "@/components/BusinessSwitcher";
 import {
   Button,
@@ -135,7 +135,7 @@ function ItemsPageInner() {
             <div className="px-6 pb-8 flex justify-center">
               <Link
                 href="/"
-                className="min-h-[48px] px-5 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                className="min-h-[48px] px-5 rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
               >
                 Back to Stock
               </Link>
@@ -282,14 +282,6 @@ function ItemsPageInner() {
                 categoryName ?? "No category",
                 item.barcode ? `Barcode ${item.barcode}` : null,
               ].filter(Boolean);
-              const priceParts = [
-                item.purchasePrice > 0
-                  ? `Buy ${formatINR(item.purchasePrice)}`
-                  : null,
-                item.salePrice > 0
-                  ? `Sell ${formatINR(item.salePrice)}`
-                  : null,
-              ].filter(Boolean);
               return (
                 <button
                   key={item.id}
@@ -303,11 +295,6 @@ function ItemsPageInner() {
                     <p className="text-[13px] text-muted truncate mt-0.5">
                       {metaParts.join(" · ")}
                     </p>
-                    {priceParts.length > 0 && (
-                      <p className="text-[13px] text-muted truncate">
-                        {priceParts.join(" · ")}
-                      </p>
-                    )}
                   </div>
                   <div className="text-right shrink-0">
                     <p

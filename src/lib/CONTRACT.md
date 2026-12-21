@@ -11,32 +11,36 @@ State shape: see `@/lib/types` (AppState). Data persists in localStorage automat
 Actions (all return `{ok:true, value?}` or `{ok:false, error}` — always surface `error` to the user):
 - `setBusiness(id)`, `setSession(role, staffId?)`
 - `addCategory(name)`, `renameCategory(id, name)`, `deleteCategory(id)`
-- `addItem({categoryId, name, barcode, unit, openingStock, purchasePrice, salePrice})`,
+- `addItem({categoryId, name, barcode, unit, openingStock})`,
   `updateItem(id, patch)`, `deleteItem(id)`
-- `addParty({name, phone, type})`, `updateParty(id, patch)`, `deleteParty(id)`
+- `addParty({name, phone})`, `updateParty(id, patch)`, `deleteParty(id)`
 - `addStaff({name, phone})`, `updateStaff(id, patch)`, `removeStaff(id)`
-- `addEntry({type, partyId, lines:[{itemId, qty, rate}], date?, note?, number?})`
+- `addEntry({type, partyId, lines:[{itemId, qty}], date?, note?, number?})`
 - `updateEntry(id, {partyId?, lines?, date?, note?, type?})`, `deleteEntry(id)`
 - `resetDemoData()`
 
-Entry types: `purchase | store_in | sale | store_out`. Purchase/Store In add stock;
-Sale/Store Out subtract. Overselling is blocked by the store with a clear error.
+Entry types: `store_in | store_out` only (Stock In adds stock, Stock Out
+subtracts). Pure inventory: no prices/rates/amounts anywhere, either role.
+Parties are an optional plain name/phone reference on entries.
+Overselling is blocked with a clear error. Owner entry edit can add new
+item lines via the same item picker as new entry (one line per item —
+picking an existing item merges into its quantity).
 
 Selectors (pure, import from `@/lib/store`):
 - `availableStock(state, itemId)`, `itemStockSummary(state, itemId)` → {opening, totalIn, totalOut, available}
-- `entryTotal(entry)`, `categoryItemCount(state, categoryId)`
-- `summaryForRange(state, businessId, from, to)` → {totalSales, totalPurchase, totalProfit}
-- `nextEntryNumber(state, businessId, type)` → "P8" / "OUT3297" etc.
+- `entryQtyTotal(entry)`, `categoryItemCount(state, categoryId)`
+- `summaryForRange(state, businessId, from, to)` → {qtyIn, qtyOut, netQty, inEntries, outEntries}
+- `nextEntryNumber(state, businessId, type)` → "IN19" / "OUT3297" etc.
 
 Permissions (`permissions` from useStore, enforced in store actions too):
 - Owner: everything.
-- Staff: `canViewInventory=false` (NEVER show stock quantities/values/reports/summary money),
+- Staff: `canViewInventory=false` (NEVER show stock quantities/reports),
   `canDeleteItems=false`, `canEditEntries=false`, `canManageCatalog=false`,
   `canManageStaff=false`, `allowedEntryTypes=['store_in','store_out']`,
   `assignedBusinessId` = only warehouse they may use. Staff see only their own entries
-  (filter `entry.addedBy === currentStaff.name`) and no money amounts.
+  (filter `entry.addedBy === currentStaff.name`).
 
-Formatting: `@/lib/format` → `formatINR`, `formatQty`, `formatDate`, `formatDateTime`, `monthName`, `toDateInputValue`.
+Formatting: `@/lib/format` → `formatQty`, `formatDate`, `formatDateTime`, `monthName`, `toDateInputValue`.
 
 ## UI (`@/components/ui`)
 `Card, Button (variant primary|danger|outline|ghost|dark), Chip, SearchInput, Field, inputClass,
@@ -50,7 +54,7 @@ Big tap targets (min 44px), phone-first, `px-4` page padding, content max-w-3xl 
 Bottom nav already rendered by layout — do not add another.
 
 ## Routes
-- `/` Stock home · `/entry` Entry & Bill · `/entry/new?type=purchase|store_in|sale|store_out`
+- `/` Stock home · `/entry` Entries · `/entry/new?type=store_in|store_out`
 - `/entry/[id]` entry detail · `/items` Items & Categories · `/party` Party · `/party/[id]` party detail
 - `/settings` Staff & Settings · `/reports` Reports / Detailed Summary
 

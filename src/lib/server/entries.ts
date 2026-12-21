@@ -2,28 +2,20 @@ import type { PoolClient } from "@neondatabase/serverless";
 import { fail, iso, num } from "./http";
 import type { EntryType } from "@/lib/types";
 
-export const ENTRY_TYPES: EntryType[] = [
-  "purchase",
-  "store_in",
-  "sale",
-  "store_out",
-];
+export const ENTRY_TYPES: EntryType[] = ["store_in", "store_out"];
 
 export const NUMBER_PREFIX: Record<EntryType, string> = {
-  purchase: "P",
   store_in: "IN",
-  sale: "S",
   store_out: "OUT",
 };
 
 export function direction(type: EntryType): 1 | -1 {
-  return type === "purchase" || type === "store_in" ? 1 : -1;
+  return type === "store_in" ? 1 : -1;
 }
 
 export interface LineInput {
   itemId: string;
   qty: number;
-  rate: number;
 }
 
 export interface ItemRow {
@@ -32,8 +24,6 @@ export interface ItemRow {
   name: string;
   unit: string;
   opening_stock: string;
-  purchase_price: string;
-  sale_price: string;
 }
 
 /** Parse + basic-validate the lines array from a request body. */
@@ -45,48 +35,194 @@ export function parseLines(raw: unknown): LineInput[] {
     const line = (l ?? {}) as Record<string, unknown>;
     const itemId = typeof line.itemId === "string" ? line.itemId : "";
     const qty = typeof line.qty === "number" ? line.qty : Number(line.qty);
-    const rate =
-      line.rate === undefined || line.rate === null
-        ? 0
-        : typeof line.rate === "number"
-          ? line.rate
-          : Number(line.rate);
     if (!itemId) fail(400, "One of the items is missing.");
     if (!Number.isFinite(qty) || qty <= 0) {
       fail(400, "Enter a quantity greater than zero for every item.");
     }
-    if (!Number.isFinite(rate) || rate < 0) {
-      fail(400, "Rate cannot be negative.");
-    }
-    return { itemId, qty, rate };
+    return { itemId, qty };
   });
 }
 
+export interface ValidatedItems {
+  items: Map<string, ItemRow>;
+  available: Map<string, number>;
+}
+
+interface ItemJsonRow {
+  id: string;
+  business_id: string;
+  name: string;
+  unit: string;
+  opening_stock: number;
+  available: number;
+}
+
+function itemsFromJson(raw: unknown): ValidatedItems {
+  const rows = (Array.isArray(raw) ? raw : []) as ItemJsonRow[];
+  return {
+    items: new Map(
+      rows.map((r) => [
+        r.id,
+        {
+          id: r.id,
+          business_id: r.business_id,
+          name: r.name,
+          unit: r.unit,
+          opening_stock: String(r.opening_stock),
+        },
+      ])
+    ),
+    available: new Map(rows.map((r) => [r.id, num(r.available)])),
+  };
+}
+
 /**
- * Fetch the line items inside the transaction and verify they all belong to
- * the business. Returns a map by item id.
+ * SQL fragment: the given items with available stock as one JSON array.
+ * $itemIds / $excludeEntryId are placeholder numbers in the outer query.
+ * Available = opening + store_in − store_out, optionally excluding one
+ * entry (edit checks). Call inside the transaction, after the advisory
+ * lock, so the numbers cannot move under the checks.
  */
-export async function fetchLineItems(
-  client: PoolClient,
+function itemsJsonSql(itemIdsParam: number, excludeEntryParam: number | null) {
+  const exclude =
+    excludeEntryParam === null
+      ? ""
+      : ` and ($${excludeEntryParam}::text is null or e.id <> $${excludeEntryParam})`;
+  return `(select coalesce(json_agg(row_to_json(t)), '[]'::json) from (
+     select i.id, i.business_id, i.name, i.unit, i.opening_stock,
+            i.opening_stock
+              + coalesce(sum(case when e.type = 'store_in' then l.qty end), 0)
+              - coalesce(sum(case when e.type = 'store_out' then l.qty end), 0)
+              as available
+       from items i
+       left join entry_lines l on l.item_id = i.id
+       left join entries e on e.id = l.entry_id${exclude}
+      where i.id = any($${itemIdsParam}::text[])
+      group by i.id
+   ) t)`;
+}
+
+/** Verify every line item exists and belongs to the business. */
+export function requireLineItems(
+  validated: ValidatedItems,
   businessId: string,
   lines: LineInput[]
-): Promise<Map<string, ItemRow>> {
-  const ids = [...new Set(lines.map((l) => l.itemId))];
-  const { rows } = await client.query(
-    `select id, business_id, name, unit, opening_stock, purchase_price, sale_price
-       from items where id = any($1::text[])`,
-    [ids]
-  );
-  const map = new Map<string, ItemRow>(
-    (rows as ItemRow[]).map((r) => [r.id, r])
-  );
-  for (const id of ids) {
-    const item = map.get(id);
+): void {
+  for (const id of new Set(lines.map((l) => l.itemId))) {
+    const item = validated.items.get(id);
     if (!item || item.business_id !== businessId) {
       fail(400, "One of the items does not belong to this business.");
     }
   }
-  return map;
+}
+
+export interface CreateValidation extends ValidatedItems {
+  businessOk: boolean;
+  partyOk: boolean;
+  /** Current counter value (next auto number before skip-ahead), or null. */
+  counterNext: number | null;
+  /** First free auto number at/after the counter (skip-ahead resolved). */
+  autoNext: number;
+  manualDup: boolean;
+}
+
+/**
+ * Everything entry-create validation needs, in ONE query (was: business
+ * probe + party probe + items fetch + stock aggregate + counter read +
+ * duplicate-probe loop). Must run after the per-business advisory lock.
+ */
+export async function validateEntryCreate(
+  client: PoolClient,
+  args: {
+    businessId: string;
+    type: EntryType;
+    partyId: string | null;
+    manualNumber: string | null;
+    itemIds: string[];
+  }
+): Promise<CreateValidation> {
+  const prefix = NUMBER_PREFIX[args.type];
+  const { rows } = await client.query(
+    `select
+       exists(select 1 from businesses where id = $1) as business_ok,
+       ($2::text is null or exists(
+          select 1 from parties where id = $2 and business_id = $1
+        )) as party_ok,
+       (select next_number from entry_counters
+         where business_id = $1 and type = $3) as counter_next,
+       (select min(g.n)
+          from generate_series(
+                 coalesce((select next_number from entry_counters
+                            where business_id = $1 and type = $3), 1),
+                 coalesce((select next_number from entry_counters
+                            where business_id = $1 and type = $3), 1) + 10000
+               ) g(n)
+         where not exists (
+                 select 1 from entries e
+                  where e.business_id = $1 and e.type = $3
+                    and e.number = $4 || g.n
+               )) as auto_next,
+       ($5::text is not null and exists(
+          select 1 from entries
+           where business_id = $1 and type = $3 and number = $5
+        )) as manual_dup,
+       ${itemsJsonSql(6, null)} as items`,
+    [args.businessId, args.partyId, args.type, prefix, args.manualNumber, args.itemIds]
+  );
+  const row = rows[0] as Record<string, unknown>;
+  return {
+    businessOk: row.business_ok === true,
+    partyOk: row.party_ok === true,
+    counterNext:
+      row.counter_next === null || row.counter_next === undefined
+        ? null
+        : Number(row.counter_next),
+    autoNext: Number(row.auto_next),
+    manualDup: row.manual_dup === true,
+    ...itemsFromJson(row.items),
+  };
+}
+
+export interface EditValidation extends ValidatedItems {
+  partyOk: boolean;
+  /** Another entry already uses (business, type, number). */
+  dup: boolean;
+}
+
+/**
+ * Entry-edit validation in ONE query: party ownership, number clash,
+ * line items + stock excluding the entry being edited. $itemIds should
+ * include items from both the old and new lines (negative-stock guard).
+ */
+export async function validateEntryEdit(
+  client: PoolClient,
+  args: {
+    businessId: string;
+    entryId: string;
+    type: EntryType;
+    number: string;
+    partyId: string | null;
+    itemIds: string[];
+  }
+): Promise<EditValidation> {
+  const { rows } = await client.query(
+    `select
+       ($2::text is null or exists(
+          select 1 from parties where id = $2 and business_id = $1
+        )) as party_ok,
+       exists(
+         select 1 from entries
+          where business_id = $1 and type = $3 and number = $4 and id <> $5
+       ) as dup,
+       ${itemsJsonSql(6, 5)} as items`,
+    [args.businessId, args.partyId, args.type, args.number, args.entryId, args.itemIds]
+  );
+  const row = rows[0] as Record<string, unknown>;
+  return {
+    partyOk: row.party_ok === true,
+    dup: row.dup === true,
+    ...itemsFromJson(row.items),
+  };
 }
 
 /**
@@ -103,8 +239,8 @@ export async function availableStockMap(
   const { rows } = await client.query(
     `select i.id,
             i.opening_stock
-              + coalesce(sum(case when e.type in ('purchase','store_in') then l.qty end), 0)
-              - coalesce(sum(case when e.type in ('sale','store_out') then l.qty end), 0)
+              + coalesce(sum(case when e.type = 'store_in' then l.qty end), 0)
+              - coalesce(sum(case when e.type = 'store_out' then l.qty end), 0)
               as available
        from items i
        left join entry_lines l on l.item_id = i.id
@@ -162,11 +298,7 @@ export interface EntryRow {
   note: string;
 }
 
-export function serializeEntry(
-  row: EntryRow,
-  lines: LineInput[],
-  hideRates = false
-) {
+export function serializeEntry(row: EntryRow, lines: LineInput[]) {
   return {
     id: row.id,
     businessId: row.business_id,
@@ -177,7 +309,6 @@ export function serializeEntry(
     lines: lines.map((l) => ({
       itemId: l.itemId,
       qty: num(l.qty),
-      rate: hideRates ? 0 : num(l.rate),
     })),
     addedBy: row.added_by,
     note: row.note ?? "",

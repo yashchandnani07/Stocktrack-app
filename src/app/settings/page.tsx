@@ -139,7 +139,7 @@ export default function SettingsPage() {
           {needsAssignment && currentStaff && (
             <div className="rounded-card border border-amber/30 bg-amber-soft px-4 py-3 text-sm text-ink">
               <span className="font-semibold">No warehouse assigned yet.</span>{" "}
-              Ask the owner to give you the Sales Purchase Operator role and
+              Ask the owner to give you the Stock Operator role and
               assign a warehouse before making entries.
             </div>
           )}
@@ -209,7 +209,7 @@ export default function SettingsPage() {
           <div className="mt-1 border-t border-line px-2">
             <div className="px-2 pb-1 pt-3">
               <SectionTitle
-                title="Sales Purchase Operator"
+                title="Stock Operator"
                 count={operators.length}
               />
             </div>

@@ -14,11 +14,10 @@ import PartyFormSheet from "@/components/party/PartyFormSheet";
 import {
   Loading,
   PartyStaffBlocked,
-  PartyTypePill,
 } from "@/components/party/PartyBits";
 import { partyStats } from "@/components/party/party";
-import { formatDate, formatINR, formatQty } from "@/lib/format";
-import { entryTotal, useStore } from "@/lib/store";
+import { formatDate, formatQty } from "@/lib/format";
+import { entryQtyTotal, useStore } from "@/lib/store";
 import { ENTRY_TYPE_LABEL, type Entry } from "@/lib/types";
 
 export default function PartyDetailPage({
@@ -64,7 +63,7 @@ export default function PartyDetailPage({
             <div className="px-5 pb-5 -mt-6">
               <Link
                 href="/party"
-                className="w-full min-h-[48px] px-5 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                className="w-full min-h-[48px] px-5 rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
               >
                 Back to Party list
               </Link>
@@ -113,10 +112,9 @@ export default function PartyDetailPage({
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-[30px] leading-9 font-normal text-ink break-words">
+                <h1 className="text-[20px] leading-6 font-bold text-ink break-words">
                   {party.name}
                 </h1>
-                <PartyTypePill type={party.type} />
               </div>
               {party.phone ? (
                 <a
@@ -155,25 +153,25 @@ export default function PartyDetailPage({
         {/* Quick actions */}
         <div className="grid grid-cols-2 gap-3">
           <Link
-            href={`/entry/new?type=purchase&party=${party.id}`}
-            className="min-h-[52px] px-4 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center gap-2 active:bg-accent-dark"
+            href={`/entry/new?type=store_in&party=${party.id}`}
+            className="min-h-[52px] px-4 rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center gap-2 active:bg-accent-dark"
           >
             <PlusIcon />
-            New Purchase
+            Stock In
           </Link>
           <Link
-            href={`/entry/new?type=sale&party=${party.id}`}
-            className="min-h-[52px] px-4 rounded-xl bg-white text-black font-semibold text-[15px] inline-flex items-center justify-center gap-2 active:opacity-90"
+            href={`/entry/new?type=store_out&party=${party.id}`}
+            className="min-h-[52px] px-4 rounded-xl bg-danger text-white font-semibold text-[15px] inline-flex items-center justify-center gap-2 active:opacity-90"
           >
             <PlusIcon />
-            New Sale
+            Stock Out
           </Link>
         </div>
 
         {/* Summary */}
         <div className="grid grid-cols-3 gap-3">
-          <SummaryCard label="Total Purchase" value={formatINR(stats.totalPurchase)} />
-          <SummaryCard label="Total Sale" value={formatINR(stats.totalSale)} />
+          <SummaryCard label="Stock In qty" value={formatQty(stats.qtyIn)} />
+          <SummaryCard label="Stock Out qty" value={formatQty(stats.qtyOut)} />
           <SummaryCard label="Entries" value={String(stats.entryCount)} />
         </div>
 
@@ -190,7 +188,7 @@ export default function PartyDetailPage({
             <Card>
               <EmptyState
                 title="No entries with this party yet"
-                message="Use New Purchase or New Sale above to add the first one."
+                message="Use Stock In or Stock Out above to add the first one."
               />
             </Card>
           ) : (
@@ -205,10 +203,7 @@ export default function PartyDetailPage({
                             className={
                               entry.type === "store_out"
                                 ? "text-danger"
-                                : entry.type === "purchase" ||
-                                    entry.type === "store_in"
-                                  ? "text-accent"
-                                  : "text-ink"
+                                : "text-accent"
                             }
                           >
                             {ENTRY_TYPE_LABEL[entry.type]}
@@ -227,7 +222,7 @@ export default function PartyDetailPage({
                       </div>
                       <div className="shrink-0 flex items-center gap-1">
                         <p className="text-[15px] font-bold text-ink">
-                          {formatINR(entryTotal(entry))}
+                          {formatQty(entryQtyTotal(entry))} qty
                         </p>
                         <svg
                           width="18"
@@ -270,7 +265,7 @@ export default function PartyDetailPage({
         onClose={() => setEditOpen(false)}
         title="Edit Party"
         saveLabel="Save Changes"
-        initial={{ name: party.name, phone: party.phone, type: party.type }}
+        initial={{ name: party.name, phone: party.phone }}
         onSave={async (values) => {
           const result = await actions.updateParty(party.id, values);
           return result.ok ? null : result.error;
@@ -286,8 +281,8 @@ export default function PartyDetailPage({
           <ErrorBanner message={deleteError} />
           <p className="text-[15px] text-muted leading-6">
             This party will be removed from the list. Past entries will stay as
-            they are, just without this party&apos;s name on them. Stock and
-            totals will not change.
+            they are, just without this party&apos;s name on them. Stock will
+            not change.
           </p>
           <div className="flex gap-3">
             <Button

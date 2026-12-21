@@ -15,8 +15,6 @@ interface ItemDbRow {
   barcode: string;
   unit: string;
   opening_stock: string;
-  purchase_price: string;
-  sale_price: string;
   created_at: string | Date;
 }
 
@@ -29,8 +27,6 @@ function serialize(i: ItemDbRow) {
     barcode: i.barcode,
     unit: i.unit,
     openingStock: num(i.opening_stock),
-    purchasePrice: num(i.purchase_price),
-    salePrice: num(i.sale_price),
     createdAt: iso(i.created_at),
   };
 }
@@ -76,8 +72,6 @@ export const PATCH = handle(async (req, { params }) => {
     return n;
   };
   const openingStock = numeric("openingStock", existing.opening_stock, "Opening stock");
-  const purchasePrice = numeric("purchasePrice", existing.purchase_price, "Purchase price");
-  const salePrice = numeric("salePrice", existing.sale_price, "Sale price");
 
   await validateCategory(categoryId as string | null, existing.business_id);
 
@@ -98,9 +92,9 @@ export const PATCH = handle(async (req, { params }) => {
     }
     const { rows: updatedRows } = await client.query(
       `update items set name=$1, category_id=$2, barcode=$3, unit=$4,
-              opening_stock=$5, purchase_price=$6, sale_price=$7
-        where id=$8 returning *`,
-      [name, categoryId, barcode, unit, openingStock, purchasePrice, salePrice, id]
+              opening_stock=$5
+        where id=$6 returning *`,
+      [name, categoryId, barcode, unit, openingStock, id]
     );
     return updatedRows[0] as ItemDbRow;
   });

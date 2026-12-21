@@ -1,28 +1,51 @@
-// Items & Categories suite (Phase 2, DB-backed).
+// Items & Categories suite (Phase 4 pure inventory, DB-backed). Quantity-only
+// forms/pages/payloads; optimistic category add + rollback + no-refetch checks.
 // Recipe: README "Tests" — seed stocktrack_test_items via
 // `node scripts/test-db.mjs items`, serve on PORT=3604 with DATABASE_URL
 // derived for that DB, then:
 //   STOCKTRACK_URL=http://localhost:3604 node tests/test-items.mjs
 // Logins come from TEST_OWNER_*/TEST_STAFF_* env (harness loginAs).
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   launch, newPhonePage, loginAs, apiFetch, go,
-  check, summary, screenshot,
+  check, summary, waitForDomStable,
 } from "./harness.mjs";
+
+const SHOT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "screenshots", "phase4");
+async function screenshot(page, name) {
+  mkdirSync(SHOT_DIR, { recursive: true });
+  await page.screenshot({ path: join(SHOT_DIR, name + ".png") });
+  console.log(`  screenshot: screenshots/phase4/${name}.png`);
+}
+const MONEY_RE = /₹|\b(price|prices|sale|sales|purchase|purchases|profit|amount|bill|rate|supplier|customer|balance)\b|to receive/i;
+const noMoney = (t) => !MONEY_RE.test(t);
+function moneyKeys(value, path = "", found = []) {
+  if (Array.isArray(value)) value.forEach((v, i) => moneyKeys(v, `${path}[${i}]`, found));
+  else if (value && typeof value === "object")
+    for (const [k, v] of Object.entries(value)) {
+      if (/price|rate|amount|profit|sale|purchase|bill|balance/i.test(k)) found.push(`${path}.${k}`);
+      moneyKeys(v, `${path}.${k}`, found);
+    }
+  return found;
+}
 
 const browser = await launch();
 const { page } = await newPhonePage(browser);
 const pageErrors = [];
 page.on("pageerror", (e) => pageErrors.push(e.message));
 
-const sleep = (ms) => page.waitForTimeout(ms);
+// Condition settle instead of fixed sleeps (harness waitForDomStable).
+const sleep = () => waitForDomStable(page);
 async function bodyText() { return page.evaluate(() => document.body.innerText); }
-async function waitText(t, timeout = 10000) {
+async function waitText(t, timeout = 20000) {
   try {
     await page.waitForFunction((x) => document.body.innerText.includes(x), t, { timeout });
     return true;
   } catch { return false; }
 }
-async function waitNoText(t, timeout = 10000) {
+async function waitNoText(t, timeout = 20000) {
   try {
     await page.waitForFunction((x) => !document.body.innerText.includes(x), t, { timeout });
     return true;
@@ -47,7 +70,7 @@ async function waitChips(pred, timeout = 10000) {
   const start = Date.now();
   let chips = await chipTexts();
   while (!pred(chips) && Date.now() - start < timeout) {
-    await sleep(300);
+    await page.waitForTimeout(100);
     chips = await chipTexts();
   }
   return chips;
@@ -132,7 +155,12 @@ try {
     check("1 tmetal barcode shown", !!tmetal && tmetal.text.includes("8901001004"));
     const panda = items.find((i) => i.name === "12panda gks242");
     check("1 12panda available 0", !!panda && /0\s*Piece/.test(panda.text), panda?.text);
-    await screenshot(page, "items-list");
+    check("1 items page quantity-only (no money terms)", noMoney(t));
+    const boot = await apiFetch(page, "/api/bootstrap");
+    check("1 owner bootstrap no money fields (deep scan)",
+      boot.status === 200 && moneyKeys(boot.body).length === 0,
+      moneyKeys(boot.body).join(","));
+    await screenshot(page, "items");
   });
 
   // ---------- 2. Search name / barcode ----------
@@ -183,11 +211,12 @@ try {
     await page.locator("select").first().selectOption({ label: "Metal" });
     await page.getByPlaceholder("Barcode number").fill("999000111");
     const nums = page.locator('input[type="number"]');
-    check("4 form has opening/purchase/sale inputs", (await nums.count()) === 3,
+    const formText = await bodyText();
+    check("4 form quantity-only: one number input (opening stock), no money fields",
+      (await nums.count()) === 1 && formText.includes("Opening stock") &&
+        formText.includes("Unit") && noMoney(formText),
       `count=${await nums.count()}`);
     await nums.nth(0).fill("7");
-    await nums.nth(1).fill("100");
-    await nums.nth(2).fill("200");
     await screenshot(page, "items-add");
     await page.getByRole("button", { name: "Add Item", exact: true }).last().click();
     check("4 sheet closed, item appears", await waitText("test item xyz") &&
@@ -196,10 +225,9 @@ try {
     const items = await visibleItems();
     check("4 available = opening stock 7",
       items.length === 1 && /7\s*Piece/.test(items[0].text), items[0]?.text);
-    check("4 shows Metal/barcode/prices",
+    check("4 shows Metal/barcode, quantity only (no money terms)",
       !!items[0] && items[0].text.includes("Metal") &&
-      items[0].text.includes("999000111") && items[0].text.includes("100") &&
-      items[0].text.includes("200"), items[0]?.text);
+      items[0].text.includes("999000111") && noMoney(items[0].text), items[0]?.text);
     const chips = await chipTexts();
     check("4 Metal count becomes 4", chips.includes("Metal (4)"), chips.join(", "));
     check("4 All Items count 16", chips.includes("All Items (16)"));
@@ -216,11 +244,10 @@ try {
       /7[\s|]*Opening/.test(s) && /0[\s|]*Total In/.test(s) &&
       /0[\s|]*Total Out/.test(s) && /7[\s|]*Available/.test(s), s);
     const nums = page.locator('input[type="number"]');
-    check("5 opening prefilled 7, sale prefilled 200",
-      (await nums.nth(0).inputValue()) === "7" &&
-      (await nums.nth(2).inputValue()) === "200");
+    check("5 opening prefilled 7, single qty input, no money terms in sheet",
+      (await nums.count()) === 1 &&
+      (await nums.nth(0).inputValue()) === "7" && noMoney(await bodyText()));
     await nums.nth(0).fill("10");
-    await nums.nth(2).fill("250");
     await screenshot(page, "items-edit");
     await clickButton("Save Changes");
     await waitNoText("Stock summary");
@@ -228,7 +255,8 @@ try {
     const items = await visibleItems();
     check("5 available becomes 10 after edit",
       items.length === 1 && /10\s*Piece/.test(items[0].text), items[0]?.text);
-    check("5 sale price 250 shown", !!items[0] && items[0].text.includes("250"));
+    check("5 edited item quantity-only (no money terms)",
+      !!items[0] && noMoney(items[0].text), items[0]?.text);
     await search("");
   });
 
@@ -316,8 +344,38 @@ try {
     await clickButton("Categories");
     check("9 Categories sheet opens",
       await page.getByRole("heading", { name: "Categories", exact: true }).isVisible());
+    // Optimistic mutation: gate the POST, the category must paint instantly,
+    // and no bootstrap refetch may follow the mutation (speed contract).
+    let releasePost;
+    const gate = new Promise((r) => { releasePost = r; });
+    let gatedPosts = 0;
+    await page.route("**/api/categories", async (route) => {
+      if (route.request().method() === "POST") {
+        gatedPosts++;
+        await gate;
+      }
+      await route.continue().catch(() => {});
+    });
+    const apiLog = [];
+    const onReq = (r) => {
+      if (r.url().includes("/api/")) apiLog.push(`${r.method()} ${new URL(r.url()).pathname}`);
+    };
+    page.on("request", onReq);
     await page.getByPlaceholder("New category name").fill("TestCat");
-    await clickButton("Add");
+    await page.getByRole("button", { name: "Add", exact: true }).first().click();
+    const optimisticShown = await waitText("TestCat", 5000);
+    check("9 optimistic add paints instantly while POST is gated",
+      optimisticShown && gatedPosts >= 1, `gatedPosts=${gatedPosts}`);
+    releasePost();
+    // Deliberate fixed wait: let the gated POST reconcile, then assert
+    // no bootstrap refetch happened during that window.
+    await page.waitForTimeout(800);
+    await page.unroute("**/api/categories");
+    page.off("request", onReq);
+    check("9 mutation reconciles without bootstrap refetch",
+      apiLog.includes("POST /api/categories") &&
+        !apiLog.some((x) => x.includes("/api/bootstrap")),
+      apiLog.join(", "));
     check("9 TestCat appears in sheet", await waitText("TestCat"));
     await screenshot(page, "items-categories");
 
@@ -364,6 +422,26 @@ try {
     await closeSheet();
     chips = await chipTexts();
     check("9 TestCat2 chip gone", !chips.some((c) => c.includes("TestCat")));
+
+    // Rollback: forced POST failure removes the optimistic category + errors.
+    await clickButton("Categories");
+    await page.route("**/api/categories", async (route) => {
+      if (route.request().method() === "POST")
+        await route.fulfill({ status: 500, contentType: "application/json",
+          body: JSON.stringify({ error: "Forced failure for rollback test." }) }).catch(() => {});
+      else await route.continue().catch(() => {});
+    });
+    await page.getByPlaceholder("New category name").fill("RollbackCat");
+    await page.getByRole("button", { name: "Add", exact: true }).first().click();
+    const rollbackError = await waitText("Forced failure for rollback test.", 8000);
+    await sleep(500);
+    const sheetText = await bodyText();
+    check("9 optimistic rollback on forced failure (category gone, error shown)",
+      rollbackError && !/(^|\n)RollbackCat(\n|$)/.test(sheetText),
+      sheetText.split("\n").filter((l) => /Rollback|Forced/i.test(l)).join(" | "));
+    await page.unroute("**/api/categories");
+    await page.getByPlaceholder("New category name").fill("");
+    await closeSheet();
 
     // Delete category with items: Dnsh toys (1 item) -> uncategorized.
     await clickButton("Categories");
@@ -428,7 +506,7 @@ try {
         (await staff.locator('nav a[href="/"]').count()) >= 1 &&
         (await staff.locator('nav a[href="/settings"]').count()) === 1);
       await go(staff, "/items");
-      await staff.waitForTimeout(600);
+      await waitForDomStable(staff, { quietMs: 250, timeout: 5000 });
       const t = await staff.evaluate(() => document.body.innerText);
       console.log("  staff /items:", t.replace(/\n/g, " | ").slice(0, 300));
       check("11 staff /items owner-only message",
@@ -436,6 +514,7 @@ try {
       check("11 staff sees NO inventory data",
         !t.includes("tmetal") && !t.includes("Bhatman") &&
         !t.includes("8901001004") && !t.includes("Available stock"));
+      check("11 staff /items quantity-only (no money terms)", noMoney(t));
       check("11 staff no search / Add Item / chips",
         (await staff.getByPlaceholder("Search items or barcode").count()) === 0 &&
         (await staff.getByRole("button", { name: "Add Item", exact: true }).count()) === 0);
@@ -444,9 +523,8 @@ try {
       const attacks = [
         ["POST item", "/api/items", "POST",
           { businessId: "biz-gd", name: "staff hack item", categoryId: null,
-            barcode: "", unit: "Piece", openingStock: 1,
-            purchasePrice: 1, salePrice: 2 }],
-        ["PATCH item", "/api/items/item-tmetal-car", "PATCH", { salePrice: 1 }],
+            barcode: "", unit: "Piece", openingStock: 1 }],
+        ["PATCH item", "/api/items/item-tmetal-car", "PATCH", { name: "hacked" }],
         ["DELETE item", "/api/items/item-tmetal-car", "DELETE", undefined],
         ["POST category", "/api/categories", "POST",
           { businessId: "biz-gd", name: "StaffCat" }],
@@ -465,12 +543,12 @@ try {
       check("11 staff bootstrap items present (assigned business)",
         sItems.length === 15 && sItems.every((i) => i.businessId === "biz-gd"),
         `count=${sItems.length}`);
-      const forbidden = ["purchasePrice", "salePrice", "openingStock",
-        "availableStock", "totalIn", "totalOut"];
+      const forbidden = ["openingStock", "availableStock", "totalIn", "totalOut", "createdAt"];
       const leaked = sItems.flatMap((i) =>
         forbidden.filter((k) => k in i).map((k) => `${i.id}:${k}`));
-      check("11 staff bootstrap items have no price/stock keys",
-        leaked.length === 0, leaked.join(", "));
+      check("11 staff bootstrap items have no stock keys; payload money-free",
+        leaked.length === 0 && moneyKeys(boot.body).length === 0,
+        [...leaked, ...moneyKeys(boot.body)].join(", "));
       check("11 staff bootstrap item keys are id/business/category/name/barcode/unit only",
         sItems.every((i) => Object.keys(i).every((k) =>
           ["id", "businessId", "categoryId", "name", "barcode", "unit"].includes(k))),

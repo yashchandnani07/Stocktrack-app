@@ -11,7 +11,7 @@ import {
   startOfDay,
   type RangeMode,
 } from "@/components/stock/dateRange";
-import { formatDateTime, formatINR, formatQty, toDateInputValue } from "@/lib/format";
+import { formatDateTime, formatQty, toDateInputValue } from "@/lib/format";
 import { itemStockSummary, summaryForRange, useStore } from "@/lib/store";
 import { ENTRY_TYPE_LABEL } from "@/lib/types";
 
@@ -43,13 +43,13 @@ function BrandHeader() {
   return (
     <header className="px-4 pt-5">
       <div className="flex items-center gap-2">
-        <span className="w-8 h-8 rounded-lg bg-accent text-black flex items-center justify-center">
+        <span className="w-8 h-8 rounded-lg bg-accent text-white flex items-center justify-center">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M4 8l8-4 8 4v8l-8 4-8-4Z" />
             <path d="M4 8l8 4 8-4M12 12v8" />
           </svg>
         </span>
-        <span className="font-serif text-[24px] font-medium text-ink">StockTrack</span>
+        <span className="text-[19px] font-bold text-ink">StockTrack</span>
       </div>
       <p className="text-sm font-semibold text-muted mt-5 mb-2">Your Business</p>
       <BusinessSwitcher />
@@ -119,7 +119,7 @@ export default function StockHomePage() {
     return <div className="px-4 pt-10 text-muted">Loading…</div>;
   }
 
-  /* ---------------- Staff view: no inventory, no money ---------------- */
+  /* ---------------- Staff view: no inventory ---------------- */
   if (!permissions.canViewInventory) {
     const myEntries = currentStaff
       ? state.entries
@@ -138,7 +138,7 @@ export default function StockHomePage() {
         <BrandHeader />
         <div className="px-4 mt-6 space-y-5">
           <div>
-            <h1 className="text-[30px] leading-9 font-normal text-ink">
+            <h1 className="text-[22px] leading-7 font-bold text-ink">
               Hello{currentStaff ? `, ${currentStaff.name}` : ""}
             </h1>
             <p className="text-sm text-muted mt-1">
@@ -248,7 +248,7 @@ export default function StockHomePage() {
                 onClick={() => setMode(r.id)}
                 className={`flex-1 min-h-[40px] rounded-lg text-sm font-bold transition-colors ${
                   mode === r.id
-                    ? "bg-white text-black"
+                    ? "bg-accent text-white"
                     : "text-muted active:bg-paper"
                 }`}
               >
@@ -264,14 +264,15 @@ export default function StockHomePage() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[12px] font-semibold uppercase tracking-wide text-faint">
-                Total Profit
+                Net qty movement
               </p>
               <p
-                className={`font-serif text-[42px] leading-[46px] font-normal ${
-                  summary.totalProfit < 0 ? "text-danger" : "text-accent"
+                className={`text-[28px] leading-9 font-bold ${
+                  summary.netQty < 0 ? "text-danger" : "text-accent"
                 }`}
               >
-                {formatINR(summary.totalProfit)}
+                {summary.netQty > 0 ? "+" : ""}
+                {formatQty(summary.netQty)}
               </p>
             </div>
             <Link
@@ -286,18 +287,18 @@ export default function StockHomePage() {
           <div className="grid grid-cols-2 gap-3 mt-3 pt-3 border-t border-line">
             <div>
               <p className="text-[12px] font-semibold uppercase tracking-wide text-faint">
-                Total Purchase
+                Stock In qty
               </p>
-              <p className="font-serif text-[26px] leading-8 font-normal text-ink mt-0.5">
-                {formatINR(summary.totalPurchase)}
+              <p className="text-[18px] font-bold text-ink mt-0.5">
+                {formatQty(summary.qtyIn)}
               </p>
             </div>
             <div>
               <p className="text-[12px] font-semibold uppercase tracking-wide text-faint">
-                Total Sales
+                Stock Out qty
               </p>
-              <p className="font-serif text-[26px] leading-8 font-normal text-ink mt-0.5">
-                {formatINR(summary.totalSales)}
+              <p className="text-[18px] font-bold text-ink mt-0.5">
+                {formatQty(summary.qtyOut)}
               </p>
             </div>
           </div>
@@ -324,7 +325,7 @@ export default function StockHomePage() {
             </h2>
             <Link
               href="/items?add=1"
-              className="min-h-[44px] px-4 rounded-xl bg-white text-black inline-flex items-center gap-1.5 text-sm font-bold active:opacity-90"
+              className="min-h-[44px] px-4 rounded-xl bg-ink text-white inline-flex items-center gap-1.5 text-sm font-bold active:opacity-90"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden>
                 <path d="M12 5v14M5 12h14" />

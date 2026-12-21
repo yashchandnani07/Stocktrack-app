@@ -1,8 +1,14 @@
 -- StockTrack — Postgres schema (Neon)
--- Idempotent: safe to run repeatedly (create ... if not exists throughout).
+-- Pure inventory: quantities only. There are no prices, rates or amounts
+-- anywhere in this schema, for either role.
+-- Idempotent: safe to run repeatedly (create ... if not exists throughout,
+-- plus the migration block below for databases created before Phase 4).
 -- Table/column names mirror src/lib/types.ts one-to-one.
--- Apply: node --env-file=.env.local scripts/seed.mjs  (seed applies this file)
---    or: psql "$DATABASE_URL" -f schema.sql
+-- Apply to production as SQL ONLY, after a DB backup, immediately before
+-- deploying matching code:
+--   psql "$DATABASE_URL" --single-transaction -v ON_ERROR_STOP=1 -f schema.sql
+-- NEVER run scripts/seed.mjs against production (it upserts demo data).
+-- Local/test: node --env-file=.env.local scripts/seed.mjs (seed applies this)
 
 create extension if not exists pgcrypto;
 
@@ -28,20 +34,18 @@ create table if not exists items (
   barcode         text not null default '',
   unit            text not null default 'Piece',
   opening_stock   numeric not null default 0,
-  purchase_price  numeric not null default 0,
-  sale_price      numeric not null default 0,
   created_at      timestamptz not null default now()
 );
 create index if not exists items_business_idx on items (business_id);
 create index if not exists items_barcode_idx on items (business_id, barcode);
 
+-- A party is only an optional plain reference on an entry (who the stock
+-- came from / went to). No balances, no supplier/customer split.
 create table if not exists parties (
   id           text primary key,
   business_id  text not null references businesses(id) on delete cascade,
   name         text not null,
-  phone        text not null default '',
-  type         text not null default 'both'
-               check (type in ('supplier', 'customer', 'both'))
+  phone        text not null default ''
 );
 create index if not exists parties_business_idx on parties (business_id);
 
@@ -77,15 +81,16 @@ create table if not exists sessions (
 );
 create index if not exists sessions_user_idx on sessions (user_id);
 
--- type: 'purchase' | 'store_in' add stock; 'sale' | 'store_out' remove stock.
+-- type: 'store_in' adds stock; 'store_out' removes stock. These are the
+-- only two entry types (shown in the UI as Stock In / Stock Out).
 -- added_by is the display name (matches UI); added_by_user_id is the login
 -- account that created the entry, for robust own-entries filtering.
 create table if not exists entries (
   id               text primary key,
   business_id      text not null references businesses(id) on delete cascade,
   type             text not null
-                   check (type in ('purchase', 'store_in', 'sale', 'store_out')),
-  number           text not null,           -- human number: P7, OUT3296, S42, IN18
+                   check (type in ('store_in', 'store_out')),
+  number           text not null,           -- human number: IN18, OUT3296
   date             timestamptz not null default now(),
   party_id         text references parties(id) on delete set null,
   added_by         text not null,           -- staff/owner display name
@@ -103,13 +108,12 @@ create table if not exists entry_lines (
   id        bigint generated always as identity primary key,
   entry_id  text not null references entries(id) on delete cascade,
   item_id   text not null references items(id),
-  qty       numeric not null check (qty > 0),
-  rate      numeric not null default 0 check (rate >= 0)
+  qty       numeric not null check (qty > 0)
 );
 create index if not exists entry_lines_entry_idx on entry_lines (entry_id);
 create index if not exists entry_lines_item_idx on entry_lines (item_id);
 
--- Next human entry number per business + type (P8, OUT3297, ...).
+-- Next human entry number per business + type (IN19, OUT3297, ...).
 create table if not exists entry_counters (
   business_id  text not null references businesses(id) on delete cascade,
   type         text not null,
@@ -117,15 +121,67 @@ create table if not exists entry_counters (
   primary key (business_id, type)
 );
 
+-- ---------------------------------------------------------------------------
+-- Phase 4 migration: pure inventory (idempotent; no-ops on a fresh database).
+-- Databases created before Phase 4 had money columns and four entry types.
+-- This block converts them in place WITHOUT touching entry quantities:
+--   * legacy 'purchase' entries become 'store_in', legacy 'sale' entries
+--     become 'store_out' (same direction, same lines, same quantities,
+--     same human number — e.g. an old P7 stays number P7, now a Stock In);
+--   * item price columns and the entry-line rate column are dropped;
+--   * the party supplier/customer type column is dropped (parties stay as
+--     a plain name/phone reference);
+--   * legacy entry counters for the removed types are deleted (the IN/OUT
+--     counters already track the surviving number series).
+-- Safe to run repeatedly: every step is guarded or naturally idempotent.
+-- ---------------------------------------------------------------------------
+
+-- Drop the old four-type check so legacy rows can be converted.
+alter table entries drop constraint if exists entries_type_check;
+
+-- Convert legacy types. The unique (business_id, type, number) constraint
+-- could clash only if a manual number was reused across types (e.g. a
+-- manual Stock In "P7" next to a legacy P7); colliding legacy rows get an
+-- "-old-<id>" suffix on their number first so nothing is lost or merged.
+update entries e
+   set number = e.number || '-old-' || right(e.id, 6)
+ where e.type = 'purchase'
+   and exists (select 1 from entries o
+                where o.business_id = e.business_id
+                  and o.type = 'store_in'
+                  and o.number = e.number);
+update entries e
+   set number = e.number || '-old-' || right(e.id, 6)
+ where e.type = 'sale'
+   and exists (select 1 from entries o
+                where o.business_id = e.business_id
+                  and o.type = 'store_out'
+                  and o.number = e.number);
+update entries set type = 'store_in'  where type = 'purchase';
+update entries set type = 'store_out' where type = 'sale';
+
+-- Two entry types only, from now on.
+alter table entries
+  add constraint entries_type_check check (type in ('store_in', 'store_out'));
+
+-- Money columns go away. Entry quantity history is untouched.
+alter table items       drop column if exists purchase_price;
+alter table items       drop column if exists sale_price;
+alter table entry_lines drop column if exists rate;
+alter table parties     drop column if exists type;
+
+-- Counters for the removed types are meaningless now.
+delete from entry_counters where type not in ('store_in', 'store_out');
+
 -- Available stock is always derived, never stored:
---   opening_stock + sum(purchase/store_in qty) - sum(sale/store_out qty)
+--   opening_stock + sum(store_in qty) - sum(store_out qty)
 create or replace view item_stock as
 select
   i.id as item_id,
   i.business_id,
   i.opening_stock
-    + coalesce(sum(case when e.type in ('purchase', 'store_in') then l.qty end), 0)
-    - coalesce(sum(case when e.type in ('sale', 'store_out') then l.qty end), 0)
+    + coalesce(sum(case when e.type = 'store_in' then l.qty end), 0)
+    - coalesce(sum(case when e.type = 'store_out' then l.qty end), 0)
     as available_stock
 from items i
 left join entry_lines l on l.item_id = i.id
@@ -136,8 +192,8 @@ group by i.id, i.business_id, i.opening_stock;
 --   * Owner: full access, may edit/delete previous entries, manage staff/catalog.
 --   * Staff (operator): may create store_in/store_out entries ONLY for their
 --     assigned business_id; may NOT delete items, edit/delete entries, manage
---     catalog/staff, or read inventory quantities/values (item_stock, prices,
---     sales/purchase/profit summaries). Staff bootstrap is filtered server-side.
+--     catalog/staff, or read inventory quantities (item_stock, reports).
+--     Staff bootstrap is filtered server-side.
 
 -- Failed login attempts, for rate limiting POST /api/auth/login:
 -- max 10 failures per login id per 10 minutes, then 429. A successful
@@ -150,3 +206,14 @@ create table if not exists login_attempts (
 );
 create index if not exists login_attempts_login_time_idx
   on login_attempts (login_id, attempted_at desc);
+
+-- Phase 4 growth indexes (idempotent; see docs/phase4-speed-plan.md).
+-- Staff bootstrap: own entries in the assigned business, newest first.
+create index if not exists entries_staff_business_date_idx
+  on entries (added_by_user_id, business_id, date desc);
+-- Stock aggregate joins lines by item and needs the entry id.
+create index if not exists entry_lines_item_entry_idx
+  on entry_lines (item_id, entry_id);
+-- Ordered catalog reads per business.
+create index if not exists items_business_name_idx
+  on items (business_id, name);

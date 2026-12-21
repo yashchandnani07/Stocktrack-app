@@ -1,15 +1,15 @@
 import { NextResponse } from "next/server";
 import { withTransaction } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
-import { fail, handle, num, readBody, uid } from "@/lib/server/http";
+import { fail, handle, readBody, uid } from "@/lib/server/http";
 import {
-  availableStockMap,
   checkOversell,
   ENTRY_TYPES,
-  fetchLineItems,
   NUMBER_PREFIX,
   parseLines,
+  requireLineItems,
   serializeEntry,
+  validateEntryCreate,
   type EntryRow,
 } from "@/lib/server/entries";
 import type { EntryType } from "@/lib/types";
@@ -23,9 +23,6 @@ export const POST = handle(async (req) => {
 
   const type = body.type as EntryType;
   if (!ENTRY_TYPES.includes(type)) fail(400, "Entry type is not valid.");
-  if (isStaff && type !== "store_in" && type !== "store_out") {
-    fail(403, "Staff can only do Stock In and Stock Out.");
-  }
   if (isStaff && user.staffRole !== "operator") {
     fail(403, "No role assigned yet. Ask the owner to assign one.");
   }
@@ -67,98 +64,97 @@ export const POST = handle(async (req) => {
 
   // addedBy is always forced server-side; client-sent values are ignored.
   const addedBy = isStaff ? (user.staffName ?? user.displayName) : "Owner";
+  const itemIds = [...new Set(lines.map((l) => l.itemId))];
 
-  const entry = await withTransaction(async (client) => {
-    // Serialize all entry writes for this business: counter increment,
-    // oversell check and inserts happen atomically under this lock.
+  // Transaction hops: begin -> advisory lock -> ONE validation query ->
+  // ONE write statement (counter + entry + all lines) -> commit.
+  // (Previously ~9+N sequential hops; see docs/phase4-speed-plan.md.)
+  const { entry, nextNumber } = await withTransaction(async (client) => {
+    // Serialize all entry writes for this business: counter, oversell
+    // check and inserts happen atomically under this lock.
     await client.query("select pg_advisory_xact_lock(hashtext($1))", [businessId]);
 
-    const biz = await client.query("select id from businesses where id = $1", [
+    const v = await validateEntryCreate(client, {
       businessId,
-    ]);
-    if (!biz.rows.length) fail(400, "Business not found.");
-
-    if (partyId) {
-      const party = await client.query(
-        "select business_id from parties where id = $1",
-        [partyId]
-      );
-      if (!party.rows.length || party.rows[0].business_id !== businessId) {
-        fail(400, "Party does not belong to this business.");
-      }
-    }
-
-    const items = await fetchLineItems(client, businessId, lines);
-
-    // Staff rates are ignored and set from item prices server-side.
-    const finalLines = lines.map((l) => {
-      if (!isStaff) return l;
-      const item = items.get(l.itemId);
-      return {
-        ...l,
-        rate:
-          type === "store_in"
-            ? num(item?.purchase_price)
-            : num(item?.sale_price),
-      };
+      type,
+      partyId,
+      manualNumber,
+      itemIds,
     });
-
-    const available = await availableStockMap(
-      client,
-      [...items.keys()]
-    );
-    checkOversell(type, finalLines, items, available, isStaff);
-
-    // Counter increment in the same transaction (also for manual numbers,
-    // matching the previous store behaviour).
-    const counter = await client.query(
-      `insert into entry_counters (business_id, type, next_number) values ($1, $2, 2)
-       on conflict (business_id, type)
-       do update set next_number = entry_counters.next_number + 1
-       returning next_number`,
-      [businessId, type]
-    );
-    let autoNumber = `${NUMBER_PREFIX[type]}${counter.rows[0].next_number - 1}`;
-    if (!manualNumber) {
-      // A past manual number may have taken this auto number; skip ahead.
-      for (;;) {
-        const dup = await client.query(
-          "select id from entries where business_id=$1 and type=$2 and number=$3",
-          [businessId, type, autoNumber]
-        );
-        if (!dup.rows.length) break;
-        const next = await client.query(
-          `update entry_counters set next_number = next_number + 1
-            where business_id=$1 and type=$2 returning next_number`,
-          [businessId, type]
-        );
-        autoNumber = `${NUMBER_PREFIX[type]}${next.rows[0].next_number - 1}`;
-      }
+    if (!v.businessOk) fail(400, "Business not found.");
+    if (!v.partyOk) fail(400, "Party does not belong to this business.");
+    requireLineItems(v, businessId, lines);
+    checkOversell(type, lines, v.items, v.available, isStaff);
+    if (manualNumber && v.manualDup) {
+      fail(409, `Entry number ${manualNumber} is already used.`);
     }
-    const number = manualNumber ?? autoNumber;
 
-    if (manualNumber) {
-      const dup = await client.query(
-        "select id from entries where business_id=$1 and type=$2 and number=$3",
-        [businessId, type, manualNumber]
-      );
-      if (dup.rows.length) fail(409, `Entry number ${manualNumber} is already used.`);
-    }
+    // Auto numbers skip ahead past any a past manual entry took
+    // (resolved in the validation query). The counter always advances:
+    // to autoNext+1 for auto numbers, by one for manual numbers —
+    // same end state as the old increment-then-probe loop.
+    const number = manualNumber ?? `${NUMBER_PREFIX[type]}${v.autoNext}`;
+    const finalNext = manualNumber
+      ? (v.counterNext ?? 1) + 1
+      : v.autoNext + 1;
 
     const id = uid("entry");
-    const inserted = await client.query(
-      `insert into entries (id, business_id, type, number, date, party_id, added_by, added_by_user_id, note)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
-      [id, businessId, type, number, date, partyId, addedBy, user.id, note]
+    const written = await client.query(
+      `with counter as (
+         insert into entry_counters (business_id, type, next_number)
+         values ($1, $2, $3)
+         on conflict (business_id, type)
+         do update set next_number = $3
+         returning next_number
+       ), entry as (
+         insert into entries
+           (id, business_id, type, number, date, party_id, added_by,
+            added_by_user_id, note)
+         values ($4, $1, $2, $5, $6, $7, $8, $9, $10)
+         returning *
+       ), inserted_lines as (
+         insert into entry_lines (entry_id, item_id, qty)
+         select entry.id, unnest($11::text[]), unnest($12::numeric[])
+           from entry
+         returning entry_id
+       )
+       select (select row_to_json(entry) from entry) as entry,
+              (select next_number from counter) as next_number,
+              (select count(*)::int from inserted_lines) as line_count`,
+      [
+        businessId,
+        type,
+        finalNext,
+        id,
+        number,
+        date,
+        partyId,
+        addedBy,
+        user.id,
+        note,
+        lines.map((l) => l.itemId),
+        lines.map((l) => l.qty),
+      ]
     );
-    for (const l of finalLines) {
-      await client.query(
-        "insert into entry_lines (entry_id, item_id, qty, rate) values ($1,$2,$3,$4)",
-        [id, l.itemId, l.qty, l.rate]
-      );
-    }
-    return serializeEntry(inserted.rows[0] as EntryRow, finalLines, isStaff);
+    const row = written.rows[0] as {
+      entry: EntryRow;
+      next_number: number;
+    };
+    return {
+      entry: serializeEntry(row.entry, lines),
+      nextNumber: Number(row.next_number),
+    };
   });
 
-  return NextResponse.json({ ok: true, value: entry, entry }, { status: 201 });
+  // `counters` lets the client patch its next-number state exactly,
+  // with no bootstrap refetch after the save.
+  return NextResponse.json(
+    {
+      ok: true,
+      value: entry,
+      entry,
+      counters: { [`${businessId}:${type}`]: nextNumber },
+    },
+    { status: 201 }
+  );
 });

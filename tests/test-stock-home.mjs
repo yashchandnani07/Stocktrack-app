@@ -1,4 +1,5 @@
-// Stock home + Reports suite (Phase 2, DB-backed).
+// Stock home + Reports suite (Phase 4 pure inventory, DB-backed). Quantity-only:
+// no money terms in rendered pages, no money fields in payloads.
 //
 // Covers: owner home summary vs seed math, Daily/Weekly/Monthly toggle,
 // category filter, item + barcode search, item-card available stock,
@@ -10,6 +11,9 @@
 // server against it (PORT=3601), then
 //   STOCKTRACK_URL=http://localhost:3601 node tests/test-stock-home.mjs
 // with TEST_OWNER_*/TEST_STAFF_* env set. Screenshots: stock-*.
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   launch,
   newPhonePage,
@@ -18,9 +22,27 @@ import {
   apiFetch,
   check,
   summary,
-  screenshot,
   go,
+  waitForDomStable,
 } from "./harness.mjs";
+
+const SHOT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "screenshots", "phase4");
+async function shot(page, name) {
+  mkdirSync(SHOT_DIR, { recursive: true });
+  await page.screenshot({ path: join(SHOT_DIR, name + ".png") });
+  console.log(`  screenshot: screenshots/phase4/${name}.png`);
+}
+const MONEY_RE = /₹|\b(price|prices|sale|sales|purchase|purchases|profit|amount|bill|rate|supplier|customer|balance)\b|to receive/i;
+const noMoney = (t) => !MONEY_RE.test(t);
+function moneyKeys(value, path = "", found = []) {
+  if (Array.isArray(value)) value.forEach((v, i) => moneyKeys(v, `${path}[${i}]`, found));
+  else if (value && typeof value === "object")
+    for (const [k, v] of Object.entries(value)) {
+      if (/price|rate|amount|profit|sale|purchase|bill|balance/i.test(k)) found.push(`${path}.${k}`);
+      moneyKeys(v, `${path}.${k}`, found);
+    }
+  return found;
+}
 
 const browser = await launch();
 const { page } = await newPhonePage(browser);
@@ -35,7 +57,7 @@ const body = async () =>
   (await page.locator("body").innerText()).replace(/\s+/g, " ").trim();
 const settle = async () => {
   await page.waitForLoadState("networkidle").catch(() => {});
-  await page.waitForTimeout(400);
+  await waitForDomStable(page);
 };
 const overflow = () =>
   page.evaluate(() => ({
@@ -58,33 +80,30 @@ async function cardText(name) {
   }, name);
 }
 
-/** Parse "TOTAL PROFIT ₹x … TOTAL PURCHASE ₹y TOTAL SALES ₹z" from home. */
+/** Parse qty cards from home: NET QTY MOVEMENT / STOCK IN QTY / STOCK OUT QTY. */
 function homeSummary(t) {
   const grab = (label) => {
-    const m = t.match(new RegExp(`${label} (-?₹[\\d,]+(?:\\.\\d+)?)`));
+    const m = t.match(new RegExp(`${label} ([+-]?[\\d,]+(?:\\.\\d+)?)`));
     return m ? m[1] : null;
   };
-  return {
-    profit: grab("TOTAL PROFIT"),
-    purchase: grab("TOTAL PURCHASE"),
-    sales: grab("TOTAL SALES"),
-  };
+  return { net: grab("NET QTY MOVEMENT"), qtyIn: grab("STOCK IN QTY"), qtyOut: grab("STOCK OUT QTY") };
 }
 
-/** Parse "SALES ₹x PURCHASE ₹y PROFIT ₹z" from the Reports totals card. */
+/** Parse Reports qty totals + entry counts. */
 function reportTotals(t) {
   const grab = (label) => {
-    const m = t.match(new RegExp(`\\b${label} (-?₹[\\d,]+(?:\\.\\d+)?)`));
+    const m = t.match(new RegExp(`${label} ([+-]?[\\d,]+(?:\\.\\d+)?)`));
     return m ? m[1] : null;
   };
-  return { sales: grab("SALES"), purchase: grab("PURCHASE"), profit: grab("PROFIT") };
+  const counts = t.match(/STOCK IN (\d+) entr(?:y|ies) STOCK OUT (\d+) entr(?:y|ies)/);
+  return {
+    qtyIn: grab("STOCK IN QTY"), qtyOut: grab("STOCK OUT QTY"), net: grab("NET QTY"),
+    inEntries: counts ? counts[1] : null, outEntries: counts ? counts[2] : null,
+  };
 }
 
-const inr = (n) =>
-  `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", {
-    minimumFractionDigits: Math.abs(n) % 1 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  })}`;
+const fmtQty = (n) => `${n > 0 ? "+" : ""}${Number.isInteger(n) ? n : n.toFixed(1)}`;
+const fmtPlain = (n) => `${Number.isInteger(n) ? n : n.toFixed(1)}`;
 
 // Replicate the app's period + summary math over owner bootstrap data, so
 // Weekly/Monthly/This-month expectations hold on any run date (seed dates
@@ -119,21 +138,20 @@ function periodBounds(mode, anchor = new Date()) {
 
 function expectedSummary(boot, businessId, mode) {
   const { from, to } = periodBounds(mode);
-  const price = new Map(boot.items.map((i) => [i.id, i.purchasePrice ?? 0]));
-  let sales = 0, purchase = 0, profit = 0;
+  let qtyIn = 0, qtyOut = 0, inEntries = 0, outEntries = 0;
   for (const e of boot.entries) {
     if (e.businessId !== businessId) continue;
     const d = new Date(e.date);
     if (d < from || d > to) continue;
-    const total = e.lines.reduce((s, l) => s + l.qty * l.rate, 0);
-    if (e.type === "sale") {
-      sales += total;
-      for (const l of e.lines) profit += (l.rate - (price.get(l.itemId) ?? 0)) * l.qty;
-    } else if (e.type === "purchase") {
-      purchase += total;
-    }
+    const qty = e.lines.reduce((sum, l) => sum + l.qty, 0);
+    if (e.type === "store_in") { qtyIn += qty; inEntries++; }
+    else if (e.type === "store_out") { qtyOut += qty; outEntries++; }
   }
-  return { sales: inr(sales), purchase: inr(purchase), profit: inr(profit) };
+  return {
+    qtyIn: fmtPlain(qtyIn), qtyOut: fmtPlain(qtyOut),
+    net: fmtQty(qtyIn - qtyOut), netPlain: fmtPlain(qtyIn - qtyOut),
+    inEntries: String(inEntries), outEntries: String(outEntries),
+  };
 }
 
 async function navLabels() {
@@ -159,21 +177,20 @@ try {
   check(
     "owner: bottom nav 5 tabs",
     nav.length === 5 &&
-      ["Party", "Entry & Bill", "Stock", "Items", "Settings"].every((x) =>
+      ["Party", "Entries", "Stock", "Items", "Settings"].every((x) =>
         nav.some(([label]) => label === x)
       ),
     JSON.stringify(nav)
   );
   let ov = await overflow();
   check("owner home: no horizontal overflow @390", ov.sw <= 391 && ov.bw <= 391, JSON.stringify(ov));
-  await screenshot(page, "stock-owner-home");
+  await shot(page, "stock");
 
-  // Seed math (GD): today only S42 sale 2 x ₹350, cost ₹210 ->
-  // sales ₹700, purchase ₹0, profit ₹280. Date-invariant (seed-relative).
+  // Seed math (GD): today only S42 Stock Out qty 2.
   let s = homeSummary(t);
   check(
-    "owner daily summary = seed math (profit ₹280 / purchase ₹0 / sales ₹700)",
-    s.profit === "₹280" && s.purchase === "₹0" && s.sales === "₹700",
+    "owner daily qty summary = seed math (net -2 / in 0 / out 2), no money terms",
+    s.net === "-2" && s.qtyIn === "0" && s.qtyOut === "2" && noMoney(t),
     JSON.stringify(s)
   );
 
@@ -183,9 +200,21 @@ try {
   const boot = bootRes.body;
   const tmetal = boot.items?.find((i) => i.name === "tmetal car 350");
   check(
+    "owner bootstrap: no money fields anywhere (deep scan), no permissions key",
+    moneyKeys(boot).length === 0 && !("permissions" in boot) && boot.user?.role === "owner",
+    moneyKeys(boot).join(",")
+  );
+  check(
     "owner bootstrap: tmetal car 350 availableStock 21 (14 opening +10 in -3 out)",
     tmetal?.availableStock === 21 && tmetal?.totalIn === 10 && tmetal?.totalOut === 3,
     JSON.stringify(tmetal && { a: tmetal.availableStock, i: tmetal.totalIn, o: tmetal.totalOut })
+  );
+
+  check(
+    "owner home: item cards view-only, no per-item +In/-Out entry links",
+    (await page.locator('a[href*="/entry/new"][href*="item="]').count()) === 0 &&
+      (await page.getByRole("link", { name: "In", exact: true }).count()) === 0 &&
+      (await page.getByRole("link", { name: "Out", exact: true }).count()) === 0
   );
 
   /* ---- Item cards ---- */
@@ -195,7 +224,7 @@ try {
   const c2 = await cardText("12panda gks242");
   check("card 12panda gks242 0 / Out of stock", /\b0\b/.test(c2) && /Out \| of \| stock/i.test(c2), c2);
   const c3 = await cardText("Bamerica");
-  check("card Bamerica Available 11 (5 opening +6 purchase)", /\b11\b/.test(c3) && /Available/.test(c3), c3);
+  check("card Bamerica Available 11 (5 opening +6 stock in)", /\b11\b/.test(c3) && /Available/.test(c3), c3);
   const c4 = await cardText("metal bike 220");
   check("card metal bike 220 Available 41 (31 +12 -2)", /\b41\b/.test(c4) && /Available/.test(c4), c4);
 
@@ -242,7 +271,7 @@ try {
     "Metal chip hides non-metal",
     !t.includes("Bamerica") && !t.includes("12panda") && !t.includes("hunter gun")
   );
-  await screenshot(page, "stock-owner-metal-filter");
+  await shot(page, "stock-owner-metal-filter");
   await page.getByRole("button", { name: "All Items", exact: true }).click();
   await settle();
   t = await body();
@@ -262,8 +291,8 @@ try {
     const got = homeSummary(await body());
     const want = expectedSummary(boot, "biz-gd", mode.toLowerCase());
     check(
-      `${mode} summary matches seed math (${want.profit}/${want.purchase}/${want.sales})`,
-      got.profit === want.profit && got.purchase === want.purchase && got.sales === want.sales,
+      `${mode} qty summary matches seed math (net ${want.netPlain}/in ${want.qtyIn}/out ${want.qtyOut})`,
+      got.net === want.net && got.qtyIn === want.qtyIn && got.qtyOut === want.qtyOut,
       `got ${JSON.stringify(got)} label=${labels[mode]}`
     );
   }
@@ -272,9 +301,9 @@ try {
     new Set(Object.values(labels)).size === 3,
     JSON.stringify(labels)
   );
-  await screenshot(page, "stock-owner-monthly");
+  await shot(page, "stock-owner-monthly");
 
-  // Prev/next period (Daily): yesterday has only store in/out -> all ₹0.
+  // Prev/next period (Daily): yesterday IN18 qty 8 in, OUT3296 qty 1 out.
   await page.getByRole("button", { name: "Daily", exact: true }).click();
   await settle();
   const todayLabel = await periodLabel();
@@ -286,8 +315,8 @@ try {
   await settle();
   s = homeSummary(await body());
   check(
-    "previous day summary ₹0/₹0/₹0 (only store in/out yesterday)",
-    s.profit === "₹0" && s.purchase === "₹0" && s.sales === "₹0" &&
+    "previous day qty summary net +7 / in 8 / out 1",
+    s.net === "+7" && s.qtyIn === "8" && s.qtyOut === "1" &&
       (await periodLabel()) !== todayLabel,
     JSON.stringify(s)
   );
@@ -295,8 +324,8 @@ try {
   await settle();
   s = homeSummary(await body());
   check(
-    "next period returns to today (₹280/₹0/₹700)",
-    s.profit === "₹280" && s.sales === "₹700" && (await periodLabel()) === todayLabel,
+    "next period returns to today (net -2 / in 0 / out 2)",
+    s.net === "-2" && s.qtyIn === "0" && s.qtyOut === "2" && (await periodLabel()) === todayLabel,
     JSON.stringify(s)
   );
 
@@ -313,11 +342,13 @@ try {
     `${inHref} ${outHref}`
   );
   await page.getByRole("link", { name: "Stock In", exact: true }).click();
+  await page.waitForURL(/\/entry\/new\?type=store_(?:in|out)/, { timeout: 20000 }).catch(() => {});
   await settle();
   check("Stock In routes to new store_in entry", page.url().includes("/entry/new?type=store_in"), page.url());
   await go(page, "/");
   await settle();
   await page.getByRole("link", { name: "Stock Out", exact: true }).click();
+  await page.waitForURL(/\/entry\/new\?type=store_(?:in|out)/, { timeout: 20000 }).catch(() => {});
   await settle();
   check("Stock Out routes to new store_out entry", page.url().includes("/entry/new?type=store_out"), page.url());
   await go(page, "/");
@@ -337,20 +368,20 @@ try {
   );
   s = homeSummary(t);
   check(
-    "Glow daily summary ₹0/₹0/₹0 (only a 5-days-ago purchase)",
-    s.profit === "₹0" && s.purchase === "₹0" && s.sales === "₹0",
+    "Glow daily qty summary 0/0/0 (only a 5-days-ago Stock In)",
+    s.net === "0" && s.qtyIn === "0" && s.qtyOut === "0" && noMoney(t),
     JSON.stringify(s)
   );
   const glowCard = await cardText("glow star figure");
   check("Glow card glow star figure Available 30 (20 +10)", /\b30\b/.test(glowCard), glowCard);
-  await screenshot(page, "stock-owner-glow");
+  await shot(page, "stock-owner-glow");
   await page.getByRole("button", { name: "GD", exact: true }).first().click();
   await settle();
   t = await body();
   s = homeSummary(t);
   check(
     "switch back to GD restores items + summary",
-    /Items \(15\)/.test(t) && t.includes("tmetal car 350") && s.sales === "₹700",
+    /Items \(15\)/.test(t) && t.includes("tmetal car 350") && s.qtyOut === "2",
     JSON.stringify(s)
   );
 
@@ -362,28 +393,22 @@ try {
 
   let totals = reportTotals(t);
   check(
-    "reports Today totals sales ₹700 / purchase ₹0 / profit ₹280",
-    totals.sales === "₹700" && totals.purchase === "₹0" && totals.profit === "₹280",
+    "reports Today qty totals in 0 / out 2 / net -2, counts 0 in / 1 out, no money",
+    totals.qtyIn === "0" && totals.qtyOut === "2" && totals.net === "-2" &&
+      totals.inEntries === "0" && totals.outEntries === "1" && noMoney(t),
     JSON.stringify(totals)
   );
-  // Last 7 days is seed-relative: S41 (6d) ₹3,494 + S42 ₹700 sales;
-  // P7 (4d) ₹2,920 purchase; profit ₹1,674 + ₹280.
-  await page.getByRole("button", { name: "Last 7 days", exact: true }).click();
-  await settle();
-  totals = reportTotals(await body());
-  check(
-    "reports Last 7 days totals ₹4,194 / ₹2,920 / ₹1,954",
-    totals.sales === "₹4,194" && totals.purchase === "₹2,920" && totals.profit === "₹1,954",
-    JSON.stringify(totals)
-  );
-  for (const [preset, mode] of [["This month", "monthly"], ["Last month", "lastMonth"]]) {
+  for (const [preset, mode] of [["This week", "weekly"], ["This month", "monthly"], ["Last month", "lastMonth"]]) {
     await page.getByRole("button", { name: preset, exact: true }).click();
     await settle();
-    totals = reportTotals(await body());
+    const rt = await body();
+    totals = reportTotals(rt);
     const want = expectedSummary(boot, "biz-gd", mode);
     check(
-      `reports ${preset} totals match seed math (${want.sales}/${want.purchase}/${want.profit})`,
-      totals.sales === want.sales && totals.purchase === want.purchase && totals.profit === want.profit,
+      `reports ${preset} qty totals match seed math (in ${want.qtyIn}/out ${want.qtyOut}/net ${want.net})`,
+      totals.qtyIn === want.qtyIn && totals.qtyOut === want.qtyOut &&
+        totals.net === want.net && totals.inEntries === want.inEntries &&
+        totals.outEntries === want.outEntries && noMoney(rt),
       `got ${JSON.stringify(totals)}`
     );
   }
@@ -391,32 +416,36 @@ try {
   await settle();
   t = await body();
 
-  // Item-wise table: tmetal row In 10 / Out 3 / Avail 21 / Value ₹4,410.
+  // Item-wise table: tmetal row In 10 / Out 3 / Avail 21 (quantity only).
   const itemRow = await page.evaluate(() => {
     const rows = [...document.querySelectorAll("table tbody tr")];
     const row = rows.find((r) => r.innerText.includes("tmetal car 350"));
     return row ? [...row.querySelectorAll("td")].map((c) => c.innerText.replace(/\s+/g, " ").trim()) : null;
   });
   check(
-    "reports item table: tmetal In 10 Out 3 Avail 21 Value ₹4,410",
-    !!itemRow && itemRow[1] === "10" && itemRow[2] === "3" && itemRow[3] === "21" && itemRow[4] === "₹4,410",
+    "reports item table: tmetal In 10 Out 3 Avail 21, 4 qty columns only",
+    !!itemRow && itemRow.length === 4 && itemRow[1] === "10" && itemRow[2] === "3" && itemRow[3] === "21",
     JSON.stringify(itemRow)
   );
   check(
-    "reports item total: 15 items, avail 326.9, value ₹62,786",
-    /Total \(15 items\)/.test(t) && t.includes("326.9") && t.includes("₹62,786"),
+    "reports item total: 15 items, avail qty 326.9, no money terms",
+    /Total \(15 items\)/.test(t) && t.includes("326.9") && noMoney(t),
     (t.match(/Total \(15 items\)[^S]*/) || [""])[0].slice(0, 100)
   );
-  // Category table: Metal 3 items, avail 68 (21+41+6), value ₹13,270.
+  // Category table: Metal 3 items, avail 68 (21+41+6).
   const catRow = await page.evaluate(() => {
     const rows = [...document.querySelectorAll("table tbody tr")];
     const row = rows.find((r) => r.querySelector("td")?.innerText.trim() === "Metal");
     return row ? [...row.querySelectorAll("td")].map((c) => c.innerText.trim()) : null;
   });
   check(
-    "reports category table: Metal 3 items avail 68 value ₹13,270",
-    !!catRow && catRow[1] === "3" && catRow[2] === "68" && catRow[3] === "₹13,270",
+    "reports category table: Metal 3 items avail 68, 3 qty columns only",
+    !!catRow && catRow.length === 3 && catRow[1] === "3" && catRow[2] === "68",
     JSON.stringify(catRow)
+  );
+  check(
+    "reports movement-by-category section present (qty in/out/net)",
+    /Movement by category/.test(t) && /IN QTY/.test(t) && /OUT QTY/.test(t)
   );
   check("reports: Stock by item + Stock by category sections", /Stock by item/.test(t) && /Stock by category/.test(t));
 
@@ -435,20 +464,21 @@ try {
     return { tables, heads };
   });
   check(
-    "reports: both tables fit within 390px",
-    tableFit.tables.length === 2 && tableFit.tables.every((tb) => tb.left >= 0 && tb.right <= 390),
+    "reports: all qty tables fit within 390px",
+    tableFit.tables.length === 3 && tableFit.tables.every((tb) => tb.left >= 0 && tb.right <= 390),
     JSON.stringify(tableFit.tables)
   );
   check(
-    "reports: Avail./Value columns visible without h-scroll",
-    tableFit.heads.filter((h) => h.text === "AVAIL." || h.text === "VALUE").length === 4 &&
+    "reports: Avail. columns visible without h-scroll, no Value column",
+    tableFit.heads.filter((h) => h.text === "AVAIL.").length === 2 &&
+      !tableFit.heads.some((h) => /VALUE|PRICE|AMOUNT/.test(h.text)) &&
       tableFit.heads.every((h) => h.right <= 390),
     JSON.stringify(tableFit.heads)
   );
-  await screenshot(page, "stock-reports");
+  await shot(page, "reports");
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await page.waitForTimeout(300);
-  await screenshot(page, "stock-reports-tables");
+  await waitForDomStable(page);
+  await shot(page, "stock-reports-tables");
 
   await logout(page);
 
@@ -464,8 +494,8 @@ try {
       (await page.getByRole("button", { name: "GD", exact: true }).count()) === 0
   );
   check(
-    "staff home: NO money/summary",
-    !/TOTAL PROFIT|TOTAL PURCHASE|TOTAL SALES/.test(t) && !t.includes("₹")
+    "staff home: NO money terms / qty summary cards",
+    noMoney(t) && !/NET QTY MOVEMENT|STOCK IN QTY/.test(t)
   );
   check(
     "staff home: NO inventory list/quantities",
@@ -488,21 +518,23 @@ try {
   );
   const staffNav = await navLabels();
   check(
-    "staff nav: no Party/Items (Entry & Bill, Stock, Settings only)",
+    "staff nav: no Party/Items (Entries, Stock, Settings only)",
     staffNav.length === 3 &&
       !staffNav.some(([x]) => x === "Party" || x === "Items"),
     JSON.stringify(staffNav)
   );
   ov = await overflow();
   check("staff home: no horizontal overflow @390", ov.sw <= 391 && ov.bw <= 391, JSON.stringify(ov));
-  await screenshot(page, "stock-staff-home");
+  await shot(page, "staff-view");
 
   await page.getByRole("link", { name: "Stock In", exact: true }).click();
+  await page.waitForURL(/\/entry\/new\?type=store_(?:in|out)/, { timeout: 20000 }).catch(() => {});
   await settle();
   check("staff Stock In routes to new store_in entry", page.url().includes("/entry/new?type=store_in"), page.url());
   await go(page, "/");
   await settle();
   await page.getByRole("link", { name: "Stock Out", exact: true }).click();
+  await page.waitForURL(/\/entry\/new\?type=store_(?:in|out)/, { timeout: 20000 }).catch(() => {});
   await settle();
   check("staff Stock Out routes to new store_out entry", page.url().includes("/entry/new?type=store_out"), page.url());
 
@@ -516,10 +548,10 @@ try {
     t.slice(0, 300)
   );
   check(
-    "staff /reports: no money/tables/stock value",
-    !t.includes("₹") && !/Stock by item/.test(t) && !/62,786/.test(t) && !/Summary for this period/.test(t)
+    "staff /reports: no money/tables/quantities",
+    noMoney(t) && !/Stock by item/.test(t) && !/326\.9/.test(t) && !/Summary for this period/.test(t)
   );
-  await screenshot(page, "stock-staff-reports-blocked");
+  await shot(page, "stock-staff-reports-blocked");
 
   /* ---- Staff bootstrap attacks (apiFetch with staff session) ---- */
   const sRes = await apiFetch(page, "/api/bootstrap");
@@ -530,9 +562,9 @@ try {
     Array.isArray(sb.businesses) && sb.businesses.length === 1 && sb.businesses[0].id === "biz-gd",
     JSON.stringify(sb.businesses)
   );
-  const leakedItemFields = ["purchasePrice", "salePrice", "openingStock", "availableStock", "totalIn", "totalOut"];
+  const leakedItemFields = ["openingStock", "availableStock", "totalIn", "totalOut", "createdAt"];
   check(
-    "staff bootstrap: items have NO price/stock fields",
+    "staff bootstrap: items have NO stock fields (quantity hidden)",
     Array.isArray(sb.items) &&
       sb.items.length > 0 &&
       sb.items.every((i) => leakedItemFields.every((f) => !(f in i))),
@@ -545,8 +577,10 @@ try {
   );
   const raw = JSON.stringify(sb);
   check(
-    "staff bootstrap: no price/stock field names anywhere in payload",
-    !/purchasePrice|salePrice|openingStock|availableStock|totalIn|totalOut/.test(raw)
+    "staff bootstrap: no stock/money field names anywhere in payload",
+    !/openingStock|availableStock|totalIn|totalOut/.test(raw) &&
+      moneyKeys(sb).length === 0 && !("permissions" in sb) && sb.user?.role === "staff",
+    moneyKeys(sb).join(",")
   );
   check(
     "staff bootstrap: parties id+name only (no phone)",
@@ -569,8 +603,9 @@ try {
     JSON.stringify(sb.entries?.map((e) => `${e.number}:${e.addedBy}`))
   );
   check(
-    "staff bootstrap: entry lines carry no rate (0 or omitted)",
-    sb.entries.every((e) => e.lines.every((l) => !l.rate)),
+    "staff bootstrap: entry lines are {itemId,qty} only",
+    sb.entries.every((e) => e.lines.every((l) =>
+      JSON.stringify(Object.keys(l).sort()) === '["itemId","qty"]')),
     JSON.stringify(sb.entries?.[0]?.lines)
   );
   check(
@@ -596,7 +631,7 @@ try {
   );
 } catch (e) {
   check(`exception: ${e.message}`, false);
-  await screenshot(page, "stock-error").catch(() => {});
+  await shot(page, "stock-error").catch(() => {});
 } finally {
   await browser.close();
 }

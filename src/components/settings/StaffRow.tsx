@@ -14,7 +14,7 @@ function initials(name: string): string {
 
 export function roleLabel(member: StaffMember): string {
   if (member.role === "owner") return "Owner";
-  if (member.role === "operator") return "Sales Purchase Operator";
+  if (member.role === "operator") return "Stock Operator";
   return "No role assigned";
 }
 
@@ -43,7 +43,7 @@ export default function StaffRow({
         <span
           aria-hidden="true"
           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
-            isOwner ? "bg-white text-black" : "bg-accent-soft text-accent"
+            isOwner ? "bg-ink text-white" : "bg-accent-soft text-accent"
           }`}
         >
           {initials(member.name)}

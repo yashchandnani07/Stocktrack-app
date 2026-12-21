@@ -50,12 +50,6 @@ export default function ItemFormSheet({
   const [openingStock, setOpeningStock] = useState(
     item ? String(item.openingStock) : ""
   );
-  const [purchasePrice, setPurchasePrice] = useState(
-    item && item.purchasePrice ? String(item.purchasePrice) : ""
-  );
-  const [salePrice, setSalePrice] = useState(
-    item && item.salePrice ? String(item.salePrice) : ""
-  );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -109,18 +103,8 @@ export default function ItemFormSheet({
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     const opening = parseNumber(openingStock);
-    const purchase = parseNumber(purchasePrice);
-    const sale = parseNumber(salePrice);
     if (opening === null) {
       setError("Opening stock must be 0 or more.");
-      return;
-    }
-    if (purchase === null) {
-      setError("Purchase price must be 0 or more.");
-      return;
-    }
-    if (sale === null) {
-      setError("Sale price must be 0 or more.");
       return;
     }
 
@@ -130,8 +114,6 @@ export default function ItemFormSheet({
       barcode: barcode.trim(),
       unit: unit.trim() || "Piece",
       openingStock: opening,
-      purchasePrice: purchase,
-      salePrice: sale,
     };
 
     if (busy) return;
@@ -272,33 +254,6 @@ export default function ItemFormSheet({
               onChange={(e) => setUnit(e.target.value)}
               placeholder="Piece"
               autoComplete="off"
-              className={inputClass}
-            />
-          </Field>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Purchase price (₹)">
-            <input
-              value={purchasePrice}
-              onChange={(e) => setPurchasePrice(e.target.value)}
-              placeholder="0"
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="any"
-              className={inputClass}
-            />
-          </Field>
-          <Field label="Sale price (₹)">
-            <input
-              value={salePrice}
-              onChange={(e) => setSalePrice(e.target.value)}
-              placeholder="0"
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="any"
               className={inputClass}
             />
           </Field>

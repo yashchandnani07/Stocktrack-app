@@ -6,29 +6,19 @@ import BusinessSwitcher from "@/components/BusinessSwitcher";
 import {
   Button,
   Card,
-  Chip,
   EmptyState,
   PageHeader,
   SearchInput,
 } from "@/components/ui";
 import PartyFormSheet from "@/components/party/PartyFormSheet";
-import { Loading, PartyStaffBlocked, PartyTypePill } from "@/components/party/PartyBits";
+import { Loading, PartyStaffBlocked } from "@/components/party/PartyBits";
 import { businessParties, partyStats } from "@/components/party/party";
-import { formatDate, formatINR } from "@/lib/format";
+import { formatDate, formatQty } from "@/lib/format";
 import { useStore } from "@/lib/store";
-
-type Filter = "all" | "suppliers" | "customers";
-
-const FILTERS: { key: Filter; label: string }[] = [
-  { key: "all", label: "All" },
-  { key: "suppliers", label: "Suppliers" },
-  { key: "customers", label: "Customers" },
-];
 
 export default function PartyPage() {
   const { state, actions, permissions, currentBusiness, hydrated } = useStore();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
   const [addOpen, setAddOpen] = useState(false);
 
   const parties = useMemo(() => businessParties(state), [state]);
@@ -37,13 +27,11 @@ export default function PartyPage() {
     const q = query.trim().toLowerCase();
     const qDigits = q.replace(/\D/g, "");
     return parties.filter((p) => {
-      if (filter === "suppliers" && p.type === "customer") return false;
-      if (filter === "customers" && p.type === "supplier") return false;
       if (!q) return true;
       if (p.name.toLowerCase().includes(q)) return true;
       return qDigits.length > 0 && p.phone.replace(/\D/g, "").includes(qDigits);
     });
-  }, [parties, query, filter]);
+  }, [parties, query]);
 
   if (!hydrated) return <Loading />;
   if (!permissions.isOwner) return <PartyStaffBlocked />;
@@ -81,22 +69,11 @@ export default function PartyPage() {
           placeholder="Search by name or phone"
         />
 
-        <div className="flex gap-2 overflow-x-auto pb-0.5 -mx-4 px-4">
-          {FILTERS.map((f) => (
-            <Chip
-              key={f.key}
-              label={f.label}
-              active={filter === f.key}
-              onClick={() => setFilter(f.key)}
-            />
-          ))}
-        </div>
-
         {parties.length === 0 ? (
           <Card>
             <EmptyState
               title="No parties yet"
-              message={`Add the suppliers and customers you buy from and sell to in ${currentBusiness.name}.`}
+              message={`Add parties in ${currentBusiness.name} to note who stock came from or went to on entries.`}
             />
             <div className="px-5 pb-5 -mt-6">
               <Button onClick={() => setAddOpen(true)} className="w-full">
@@ -108,7 +85,7 @@ export default function PartyPage() {
           <Card>
             <EmptyState
               title="No matching parties"
-              message="Try a different name, phone number, or filter."
+              message="Try a different name or phone number."
             />
           </Card>
         ) : (
@@ -127,32 +104,31 @@ export default function PartyPage() {
                           {party.phone || "No phone"}
                         </p>
                       </div>
-                      <PartyTypePill type={party.type} />
                     </div>
 
                     <div className="mt-3 pt-3 border-t border-line grid grid-cols-3 gap-2">
                       <div className="min-w-0">
                         <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">
-                          Purchased
+                          Stock In qty
                         </p>
                         <p
                           className={`text-[15px] font-bold truncate ${
-                            stats.totalPurchase > 0 ? "text-ink" : "text-faint"
+                            stats.qtyIn > 0 ? "text-ink" : "text-faint"
                           }`}
                         >
-                          {formatINR(stats.totalPurchase)}
+                          {formatQty(stats.qtyIn)}
                         </p>
                       </div>
                       <div className="min-w-0">
                         <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">
-                          Sold
+                          Stock Out qty
                         </p>
                         <p
                           className={`text-[15px] font-bold truncate ${
-                            stats.totalSale > 0 ? "text-ink" : "text-faint"
+                            stats.qtyOut > 0 ? "text-ink" : "text-faint"
                           }`}
                         >
-                          {formatINR(stats.totalSale)}
+                          {formatQty(stats.qtyOut)}
                         </p>
                       </div>
                       <div className="min-w-0">

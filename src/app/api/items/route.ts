@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/server/db";
 import { requireOwner } from "@/lib/server/auth";
-import { requireBusiness, validateCategory } from "@/lib/server/catalog";
 import {
   fail,
   handle,
@@ -24,11 +23,6 @@ export const POST = handle(async (req) => {
   const barcode = optString(body, "barcode");
   const unit = optString(body, "unit", "Piece") || "Piece";
   const openingStock = body.openingStock === undefined ? 0 : reqNumber(body, "openingStock", "Opening stock cannot be negative.");
-  const purchasePrice = body.purchasePrice === undefined ? 0 : reqNumber(body, "purchasePrice", "Purchase price cannot be negative.");
-  const salePrice = body.salePrice === undefined ? 0 : reqNumber(body, "salePrice", "Sale price cannot be negative.");
-
-  await requireBusiness(businessId);
-  await validateCategory(categoryId, businessId);
 
   const item = {
     id: uid("item"),
@@ -38,17 +32,26 @@ export const POST = handle(async (req) => {
     barcode,
     unit,
     openingStock,
-    purchasePrice,
-    salePrice,
     createdAt: new Date().toISOString(),
     totalIn: 0,
     totalOut: 0,
     availableStock: openingStock,
   };
-  await query(
-    `insert into items (id, business_id, category_id, name, barcode, unit, opening_stock, purchase_price, sale_price, created_at)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [item.id, businessId, categoryId, name, barcode, unit, openingStock, purchasePrice, salePrice, item.createdAt]
+  // One hop on the happy path: business + category ownership checked
+  // inside the insert; diagnose only when nothing was inserted.
+  const inserted = await query(
+    `insert into items (id, business_id, category_id, name, barcode, unit, opening_stock, created_at)
+     select $1,$2,$3,$4,$5,$6,$7,$8
+      where exists (select 1 from businesses where id = $2)
+        and ($3::text is null or exists (
+               select 1 from categories where id = $3 and business_id = $2))
+     returning id`,
+    [item.id, businessId, categoryId, name, barcode, unit, openingStock, item.createdAt]
   );
+  if (!inserted.length) {
+    const biz = await query("select id from businesses where id = $1", [businessId]);
+    if (!biz.length) fail(400, "Business not found.");
+    fail(400, "Category does not belong to this business.");
+  }
   return NextResponse.json({ ok: true, value: item, item }, { status: 201 });
 });

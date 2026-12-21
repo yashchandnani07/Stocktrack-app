@@ -38,7 +38,13 @@ import { fileURLToPath } from "node:url";
 
 export const BASE = (process.env.STOCKTRACK_URL || "http://localhost:3600").replace(/\/+$/, "");
 export const CHROME =
+  process.env.STOCKTRACK_CHROME ||
   "/home/hatch/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome";
+// Default action timeout. Kept at 15s: on this shared VM (parallel
+// agents, load average 35-66 measured) even body innerText/screenshot
+// timed out at 10s, and cascade failures cost more than failure burn.
+// On a quiet box, STOCKTRACK_TIMEOUT_MS=8000 cuts stale-locator burn.
+export const DEFAULT_TIMEOUT_MS = Number(process.env.STOCKTRACK_TIMEOUT_MS || 15000);
 export const SCREENSHOT_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -54,21 +60,33 @@ export async function launch() {
   const { createRequire } = await import("node:module");
   const require = createRequire(import.meta.url);
   const pw = require("/home/hatch/workspace/career-ops/node_modules/playwright-core");
-  return pw.chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  return pw.chromium.launch({
+    executablePath: CHROME,
+    args: [
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+      "--no-first-run",
+      "--disable-extensions",
+      "--mute-audio",
+    ],
+  });
 }
 
 /** Fresh phone-sized page (390x844) in its own context (own cookies). */
 export async function newPhonePage(browser) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
-    deviceScaleFactor: 2,
+    // DSF 1 (was 2): layout/CSS pixels identical, screenshots encode 4x
+    // fewer pixels. Set STOCKTRACK_DSF=2 for retina proof shots.
+    deviceScaleFactor: Number(process.env.STOCKTRACK_DSF || 1),
     isMobile: true,
     hasTouch: true,
     userAgent:
       "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36",
   });
   const page = await context.newPage();
-  page.setDefaultTimeout(15000);
+  page.setDefaultTimeout(DEFAULT_TIMEOUT_MS);
   page.on("pageerror", (err) => console.log("  [pageerror]", err.message));
   page.on("console", (msg) => {
     if (msg.type() === "error") console.log("  [console.error]", msg.text());
@@ -94,7 +112,7 @@ async function waitForAuthUi(page) {
       document.querySelector('input[autocomplete="username"]') ||
       document.querySelector('nav a[href="/settings"]'),
     null,
-    { timeout: 15000 }
+    { timeout: DEFAULT_TIMEOUT_MS }
   );
 }
 
@@ -131,7 +149,11 @@ function credentialsFor(role) {
  */
 export async function loginAs(page, role) {
   const { id, password } = credentialsFor(role);
-  await go(page, "/");
+  // Skip the navigation if the login screen is already up (common after
+  // logout() or a previous loginAs in the same suite).
+  if (!(page.url().startsWith(BASE) && (await onLoginScreen(page)))) {
+    await go(page, "/");
+  }
 
   if (!(await onLoginScreen(page))) {
     const me = await apiFetch(page, "/api/auth/me");
@@ -141,6 +163,15 @@ export async function loginAs(page, role) {
 
   await page.locator(LOGIN_INPUT).fill(id);
   await page.locator(PASSWORD_INPUT).fill(password);
+  // Phase 4 login returns { ok, user, bootstrap } in one round trip.
+  // Capture that response to verify the role instead of paying a second
+  // /api/auth/me round trip (~0.3-0.6s from the VM) after every login.
+  const loginResponse = page
+    .waitForResponse(
+      (res) => res.url().includes("/api/auth/login") && res.request().method() === "POST",
+      { timeout: DEFAULT_TIMEOUT_MS }
+    )
+    .catch(() => null);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
 
   // Success: login screen unmounts. Failure: error banner, screen stays.
@@ -167,12 +198,25 @@ export async function loginAs(page, role) {
   }
   await waitForAuthUi(page);
 
-  const me = await apiFetch(page, "/api/auth/me");
-  if (me.status !== 200 || me.body?.user?.role !== role) {
-    throw new Error(
-      `loginAs(page, "${role}"): UI logged in but /api/auth/me returned ` +
-        `${me.status} with role ${JSON.stringify(me.body?.user?.role ?? null)}.`
-    );
+  const res = await loginResponse;
+  let loginRole = null;
+  if (res) {
+    try {
+      loginRole = (await res.json())?.user?.role ?? null;
+    } catch {
+      loginRole = null;
+    }
+  }
+  if (loginRole !== role) {
+    // Fallback (older server shape / missed interception): confirm via /me.
+    const me = await apiFetch(page, "/api/auth/me");
+    if (me.status !== 200 || me.body?.user?.role !== role) {
+      throw new Error(
+        `loginAs(page, "${role}"): UI logged in but role check returned ` +
+          `login=${JSON.stringify(loginRole)} /me=${me.status} ` +
+          `role=${JSON.stringify(me.body?.user?.role ?? null)}.`
+      );
+    }
   }
   return page;
 }
@@ -182,10 +226,10 @@ export async function loginAs(page, role) {
  * Resolves once the login screen is showing again.
  */
 export async function logout(page) {
-  await go(page, "/settings");
+  if (!page.url().startsWith(BASE + "/settings")) await go(page, "/settings");
   if (await onLoginScreen(page)) return page;
   await page.getByRole("button", { name: "Log out", exact: true }).click();
-  await page.waitForSelector(LOGIN_INPUT, { timeout: 15000 });
+  await page.waitForSelector(LOGIN_INPUT, { timeout: DEFAULT_TIMEOUT_MS });
   return page;
 }
 
@@ -242,6 +286,79 @@ export async function apiFetch(page, path, options = {}) {
   );
 }
 
+// --- Condition waits (use instead of fixed sleeps) ---------------------------
+/**
+ * Poll until body text contains `needle` (string or RegExp).
+ * Returns true if seen within timeout, false otherwise — same shape as
+ * the waitText helpers suites used to define locally.
+ */
+export async function waitForBodyText(page, needle, timeout = DEFAULT_TIMEOUT_MS) {
+  try {
+    await page.waitForFunction(
+      (arg) => {
+        const text = document.body.innerText;
+        return arg.isRegex ? new RegExp(arg.source, arg.flags).test(text) : text.includes(arg.source);
+      },
+      needle instanceof RegExp
+        ? { isRegex: true, source: needle.source, flags: needle.flags }
+        : { isRegex: false, source: String(needle), flags: "" },
+      { timeout }
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Poll until body text no longer contains `needle`. Returns boolean. */
+export async function waitForNoBodyText(page, needle, timeout = DEFAULT_TIMEOUT_MS) {
+  try {
+    await page.waitForFunction(
+      (arg) => {
+        const text = document.body.innerText;
+        return arg.isRegex ? !new RegExp(arg.source, arg.flags).test(text) : !text.includes(arg.source);
+      },
+      needle instanceof RegExp
+        ? { isRegex: true, source: needle.source, flags: needle.flags }
+        : { isRegex: false, source: String(needle), flags: "" },
+      { timeout }
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolve once body text has been unchanged for `quietMs` (sheet/filter
+ * animations, optimistic updates) or `timeout` passes. Replaces fixed
+ * 300-500ms "let it settle" sleeps: typically resolves in ~quietMs.
+ * Do NOT use to wait for a server round trip whose result you assert on
+ * — wait for that text with waitForBodyText instead.
+ */
+export async function waitForDomStable(page, { quietMs = 80, timeout = 3000 } = {}) {
+  await page.evaluate(() => {
+    window.__stStableText = undefined;
+    window.__stStableSince = Date.now();
+  }).catch(() => {});
+  await page
+    .waitForFunction(
+      ({ quietMs }) => {
+        const w = window;
+        const text = document.body.innerText;
+        if (w.__stStableText !== text) {
+          w.__stStableText = text;
+          w.__stStableSince = Date.now();
+          return false;
+        }
+        return Date.now() - (w.__stStableSince || 0) >= quietMs;
+      },
+      { quietMs },
+      { timeout, polling: 40 }
+    )
+    .catch(() => {});
+}
+
 // --- Assertions -------------------------------------------------------------
 let passes = 0;
 let fails = 0;
@@ -278,7 +395,7 @@ export async function screenshot(page, name) {
   const safe = String(name).replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "") || "shot";
   const file = safe.toLowerCase().endsWith(".png") ? safe : safe + ".png";
   const path = join(SCREENSHOT_DIR, file);
-  await page.screenshot({ path });
+  await page.screenshot({ path, animations: "disabled" });
   console.log(`  screenshot: screenshots/phase2/${file}`);
   return path;
 }

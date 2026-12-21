@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import { Button, Card, ErrorBanner, Field, inputClass } from "@/components/ui";
-import { formatINR, toDateInputValue } from "@/lib/format";
+import ItemPickerSheet from "@/components/new-entry/ItemPickerSheet";
+import type { DraftLine as PickerLine } from "@/components/new-entry/shared";
+import { formatQty, toDateInputValue } from "@/lib/format";
+import { useStore } from "@/lib/store";
 import type { Entry, EntryLine, Party } from "@/lib/types";
 import type { ResolvedLine } from "./shared";
 
@@ -18,7 +21,6 @@ interface DraftLine {
   name: string;
   unit: string;
   qty: string;
-  rate: string;
 }
 
 function toDateTimeLocalValue(iso: string): string {
@@ -27,7 +29,7 @@ function toDateTimeLocalValue(iso: string): string {
   return `${toDateInputValue(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** Owner-only inline edit: date, party, line qty/rate, remove line, note. */
+/** Owner-only inline edit: date, party, line quantities, add/remove lines, note. */
 export default function EditEntryForm({
   entry,
   lines,
@@ -52,16 +54,40 @@ export default function EditEntryForm({
       name: l.name,
       unit: l.unit,
       qty: String(l.qty),
-      rate: String(l.rate),
     }))
   );
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const { state } = useStore();
 
-  const total = draft.reduce((sum, l) => {
+  /**
+   * Replace the draft lines with the picker's result. The picker holds at
+   * most one line per item, so adding an item that is already in the entry
+   * merges into that line's quantity instead of duplicating the line.
+   * Closing the picker without Done (or cancelling the edit) changes
+   * nothing — the entry is only updated on Save, and the server recomputes
+   * stock transactionally (including oversell checks on added lines).
+   */
+  function applyPickedLines(picked: PickerLine[]) {
+    setDraft(
+      picked.map((l) => {
+        const item = state.items.find((i) => i.id === l.itemId);
+        const existing = draft.find((d) => d.itemId === l.itemId);
+        return {
+          itemId: l.itemId,
+          name: item?.name ?? existing?.name ?? "Deleted item",
+          unit: item?.unit ?? existing?.unit ?? "Piece",
+          qty: l.qty,
+        };
+      })
+    );
+    setError("");
+  }
+
+  const totalQty = draft.reduce((sum, l) => {
     const qty = parseFloat(l.qty);
-    const rate = parseFloat(l.rate);
-    return sum + (Number.isFinite(qty) && Number.isFinite(rate) ? qty * rate : 0);
+    return sum + (Number.isFinite(qty) ? qty : 0);
   }, 0);
 
   function updateLine(index: number, patch: Partial<DraftLine>) {
@@ -83,16 +109,11 @@ export default function EditEntryForm({
     const parsedLines: EntryLine[] = [];
     for (const l of draft) {
       const qty = parseFloat(l.qty);
-      const rate = parseFloat(l.rate);
       if (!Number.isFinite(qty) || qty <= 0) {
         setError(`Enter quantity for ${l.name}.`);
         return;
       }
-      if (!Number.isFinite(rate) || rate < 0) {
-        setError(`Enter a valid rate for ${l.name}.`);
-        return;
-      }
-      parsedLines.push({ itemId: l.itemId, qty, rate });
+      parsedLines.push({ itemId: l.itemId, qty });
     }
     setSaving(true);
     const saveError = await onSave({
@@ -173,7 +194,7 @@ export default function EditEntryForm({
                   </svg>
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-3 mt-2">
+              <div className="mt-2">
                 <Field label="Quantity">
                   <input
                     type="number"
@@ -185,22 +206,38 @@ export default function EditEntryForm({
                     className={inputClass}
                   />
                 </Field>
-                <Field label="Rate (₹)">
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="any"
-                    value={line.rate}
-                    onChange={(e) => updateLine(i, { rate: e.target.value })}
-                    className={inputClass}
-                  />
-                </Field>
               </div>
             </div>
           ))}
         </div>
+        <Button
+          variant="outline"
+          onClick={() => setPickerOpen(true)}
+          className="w-full mt-3"
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          Add item
+        </Button>
       </div>
+
+      <ItemPickerSheet
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        businessId={entry.businessId}
+        lines={draft.map((l) => ({ itemId: l.itemId, qty: l.qty }))}
+        onDone={applyPickedLines}
+      />
 
       <Field label="Note">
         <textarea
@@ -213,9 +250,9 @@ export default function EditEntryForm({
       </Field>
 
       <div className="flex items-baseline justify-between pt-1">
-        <span className="text-sm font-semibold text-muted">Total</span>
+        <span className="text-sm font-semibold text-muted">Total qty</span>
         <span className="text-base font-bold text-ink tabular-nums">
-          {formatINR(total)}
+          {formatQty(totalQty)}
         </span>
       </div>
 

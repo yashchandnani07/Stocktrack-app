@@ -8,3 +8,8 @@ out/
 next-env.d.ts
 screenshots/
 .DS_Store
+
+# worktree symlink to main tree deps
+node_modules
+
+tests/logs/
