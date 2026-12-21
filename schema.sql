@@ -1,0 +1,152 @@
+-- StockTrack — Postgres schema (Neon)
+-- Idempotent: safe to run repeatedly (create ... if not exists throughout).
+-- Table/column names mirror src/lib/types.ts one-to-one.
+-- Apply: node --env-file=.env.local scripts/seed.mjs  (seed applies this file)
+--    or: psql "$DATABASE_URL" -f schema.sql
+
+create extension if not exists pgcrypto;
+
+create table if not exists businesses (
+  id          text primary key,
+  name        text not null,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists categories (
+  id           text primary key,
+  business_id  text not null references businesses(id) on delete cascade,
+  name         text not null
+);
+create unique index if not exists categories_business_name_uidx
+  on categories (business_id, lower(name));
+
+create table if not exists items (
+  id              text primary key,
+  business_id     text not null references businesses(id) on delete cascade,
+  category_id     text references categories(id) on delete set null,
+  name            text not null,
+  barcode         text not null default '',
+  unit            text not null default 'Piece',
+  opening_stock   numeric not null default 0,
+  purchase_price  numeric not null default 0,
+  sale_price      numeric not null default 0,
+  created_at      timestamptz not null default now()
+);
+create index if not exists items_business_idx on items (business_id);
+create index if not exists items_barcode_idx on items (business_id, barcode);
+
+create table if not exists parties (
+  id           text primary key,
+  business_id  text not null references businesses(id) on delete cascade,
+  name         text not null,
+  phone        text not null default '',
+  type         text not null default 'both'
+               check (type in ('supplier', 'customer', 'both'))
+);
+create index if not exists parties_business_idx on parties (business_id);
+
+-- role: 'owner' | 'operator' | null (no role assigned yet)
+-- business_id: the warehouse the owner assigned this staff member to.
+create table if not exists staff (
+  id           text primary key,
+  name         text not null,
+  phone        text not null default '',
+  role         text check (role in ('owner', 'operator')),
+  business_id  text references businesses(id) on delete set null,
+  added_on     timestamptz not null default now()
+);
+
+-- Login accounts. id is the login id typed on the login screen (lowercase).
+-- password_hash: 'scrypt:<saltHex>:<hashHex>' (Node crypto.scrypt).
+-- staff_id links a staff login to its staff row; null for the owner login.
+create table if not exists users (
+  id            text primary key,
+  password_hash text not null,
+  role          text not null check (role in ('owner', 'staff')),
+  staff_id      text references staff(id) on delete set null,
+  display_name  text not null default '',
+  created_at    timestamptz not null default now()
+);
+
+-- DB sessions: only the SHA-256 hash of the random cookie token is stored.
+create table if not exists sessions (
+  token_hash text primary key,
+  user_id    text not null references users(id) on delete cascade,
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists sessions_user_idx on sessions (user_id);
+
+-- type: 'purchase' | 'store_in' add stock; 'sale' | 'store_out' remove stock.
+-- added_by is the display name (matches UI); added_by_user_id is the login
+-- account that created the entry, for robust own-entries filtering.
+create table if not exists entries (
+  id               text primary key,
+  business_id      text not null references businesses(id) on delete cascade,
+  type             text not null
+                   check (type in ('purchase', 'store_in', 'sale', 'store_out')),
+  number           text not null,           -- human number: P7, OUT3296, S42, IN18
+  date             timestamptz not null default now(),
+  party_id         text references parties(id) on delete set null,
+  added_by         text not null,           -- staff/owner display name
+  added_by_user_id text references users(id) on delete set null,
+  note             text not null default '',
+  unique (business_id, type, number)
+);
+-- For databases created before added_by_user_id existed:
+alter table entries add column if not exists added_by_user_id
+  text references users(id) on delete set null;
+create index if not exists entries_business_date_idx on entries (business_id, date desc);
+create index if not exists entries_added_by_user_idx on entries (added_by_user_id);
+
+create table if not exists entry_lines (
+  id        bigint generated always as identity primary key,
+  entry_id  text not null references entries(id) on delete cascade,
+  item_id   text not null references items(id),
+  qty       numeric not null check (qty > 0),
+  rate      numeric not null default 0 check (rate >= 0)
+);
+create index if not exists entry_lines_entry_idx on entry_lines (entry_id);
+create index if not exists entry_lines_item_idx on entry_lines (item_id);
+
+-- Next human entry number per business + type (P8, OUT3297, ...).
+create table if not exists entry_counters (
+  business_id  text not null references businesses(id) on delete cascade,
+  type         text not null,
+  next_number  integer not null default 1,
+  primary key (business_id, type)
+);
+
+-- Available stock is always derived, never stored:
+--   opening_stock + sum(purchase/store_in qty) - sum(sale/store_out qty)
+create or replace view item_stock as
+select
+  i.id as item_id,
+  i.business_id,
+  i.opening_stock
+    + coalesce(sum(case when e.type in ('purchase', 'store_in') then l.qty end), 0)
+    - coalesce(sum(case when e.type in ('sale', 'store_out') then l.qty end), 0)
+    as available_stock
+from items i
+left join entry_lines l on l.item_id = i.id
+left join entries e on e.id = l.entry_id
+group by i.id, i.business_id, i.opening_stock;
+
+-- Permission rules (enforced in the API layer, src/app/api/**):
+--   * Owner: full access, may edit/delete previous entries, manage staff/catalog.
+--   * Staff (operator): may create store_in/store_out entries ONLY for their
+--     assigned business_id; may NOT delete items, edit/delete entries, manage
+--     catalog/staff, or read inventory quantities/values (item_stock, prices,
+--     sales/purchase/profit summaries). Staff bootstrap is filtered server-side.
+
+-- Failed login attempts, for rate limiting POST /api/auth/login:
+-- max 10 failures per login id per 10 minutes, then 429. A successful
+-- login deletes that id's rows; rows older than the window are pruned
+-- on each new failure. login_id is the typed id (may not be a real user).
+create table if not exists login_attempts (
+  id           bigint generated always as identity primary key,
+  login_id     text not null,
+  attempted_at timestamptz not null default now()
+);
+create index if not exists login_attempts_login_time_idx
+  on login_attempts (login_id, attempted_at desc);

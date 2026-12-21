@@ -1,0 +1,355 @@
+"use client";
+
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  useStore,
+  availableStock,
+  categoryItemCount,
+} from "@/lib/store";
+import { formatINR, formatQty } from "@/lib/format";
+import BusinessSwitcher from "@/components/BusinessSwitcher";
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  PageHeader,
+  SearchInput,
+} from "@/components/ui";
+import CategoriesSheet from "@/components/items/CategoriesSheet";
+import ItemFormSheet from "@/components/items/ItemFormSheet";
+import { ChevronRightIcon, PlusIcon, TagIcon } from "@/components/items/icons";
+
+/** Selected filter: "all", "none" (uncategorized), or a category id. */
+type CategoryFilter = string;
+
+function stockColorClass(available: number): string {
+  if (available <= 0) return "text-danger";
+  if (available <= 5) return "text-amber";
+  return "text-accent";
+}
+
+function ItemsPageInner() {
+  const { state, permissions, hydrated } = useStore();
+  const searchParams = useSearchParams();
+
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<CategoryFilter>("all");
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [itemSheetOpen, setItemSheetOpen] = useState(false);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+
+  // Open the Add Item sheet when arriving with ?add=1 (Stock home link).
+  const addParamHandled = useRef(false);
+  useEffect(() => {
+    if (!hydrated || addParamHandled.current) return;
+    if (searchParams.get("add") === "1" && permissions.isOwner) {
+      addParamHandled.current = true;
+      setEditingItemId(null);
+      setItemSheetOpen(true);
+    }
+  }, [hydrated, searchParams, permissions.isOwner]);
+
+  // Reset the filter when switching business (category ids are per-business).
+  const businessId = state.currentBusinessId;
+  const prevBusinessId = useRef(businessId);
+  useEffect(() => {
+    if (prevBusinessId.current !== businessId) {
+      prevBusinessId.current = businessId;
+      setFilter("all");
+      setSearch("");
+    }
+  }, [businessId]);
+
+  const categories = useMemo(
+    () =>
+      state.categories
+        .filter((c) => c.businessId === businessId)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [state.categories, businessId]
+  );
+
+  const businessItems = useMemo(
+    () => state.items.filter((i) => i.businessId === businessId),
+    [state.items, businessId]
+  );
+
+  const uncategorizedCount = useMemo(
+    () => businessItems.filter((i) => i.categoryId === null).length,
+    [businessItems]
+  );
+
+  // If the selected category was deleted, fall back to All Items.
+  const effectiveFilter: CategoryFilter =
+    filter === "all" ||
+    (filter === "none" && uncategorizedCount > 0) ||
+    categories.some((c) => c.id === filter)
+      ? filter
+      : "all";
+
+  const visibleItems = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return businessItems
+      .filter((item) => {
+        if (effectiveFilter === "none" && item.categoryId !== null)
+          return false;
+        if (
+          effectiveFilter !== "all" &&
+          effectiveFilter !== "none" &&
+          item.categoryId !== effectiveFilter
+        )
+          return false;
+        if (
+          query &&
+          !item.name.toLowerCase().includes(query) &&
+          !item.barcode.toLowerCase().includes(query)
+        )
+          return false;
+        return true;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [businessItems, effectiveFilter, search]);
+
+  const categoryNameById = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.name])),
+    [categories]
+  );
+
+  const editingItem = editingItemId
+    ? state.items.find((i) => i.id === editingItemId) ?? null
+    : null;
+
+  if (!hydrated) {
+    return <div className="px-4 pt-10 text-muted">Loading…</div>;
+  }
+
+  if (!permissions.isOwner) {
+    return (
+      <div>
+        <PageHeader title="Items" />
+        <div className="px-4">
+          <Card>
+            <EmptyState title="Items are managed by the owner." />
+            <div className="px-6 pb-8 flex justify-center">
+              <Link
+                href="/"
+                className="min-h-[48px] px-5 rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+              >
+                Back to Stock
+              </Link>
+            </div>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
+  const selectedCategoryName =
+    effectiveFilter === "none"
+      ? "No category"
+      : categoryNameById.get(effectiveFilter);
+
+  function openAddItem() {
+    setEditingItemId(null);
+    setItemSheetOpen(true);
+  }
+
+  function openEditItem(id: string) {
+    setEditingItemId(id);
+    setItemSheetOpen(true);
+  }
+
+  return (
+    <div className="pb-6">
+      <PageHeader
+        title="Items"
+        subtitle={`${businessItems.length} ${
+          businessItems.length === 1 ? "item" : "items"
+        } · ${categories.length} ${
+          categories.length === 1 ? "category" : "categories"
+        }`}
+        right={
+          <Button onClick={openAddItem} className="shrink-0 px-4">
+            <PlusIcon size={16} />
+            Add Item
+          </Button>
+        }
+      />
+
+      <div className="px-4 space-y-4">
+        <BusinessSwitcher />
+
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Search items or barcode"
+        />
+
+        <div className="flex gap-2 overflow-x-auto -mx-4 px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <Chip
+            label={`All Items (${businessItems.length})`}
+            active={effectiveFilter === "all"}
+            onClick={() => setFilter("all")}
+          />
+          {categories.map((category) => (
+            <Chip
+              key={category.id}
+              label={`${category.name} (${categoryItemCount(state, category.id)})`}
+              active={effectiveFilter === category.id}
+              onClick={() => setFilter(category.id)}
+            />
+          ))}
+          {uncategorizedCount > 0 && (
+            <Chip
+              label={`No category (${uncategorizedCount})`}
+              active={effectiveFilter === "none"}
+              onClick={() => setFilter("none")}
+            />
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-semibold text-muted">
+            {visibleItems.length}{" "}
+            {visibleItems.length === 1 ? "item" : "items"}
+            {selectedCategoryName ? ` in ${selectedCategoryName}` : ""}
+          </p>
+          <button
+            onClick={() => setCategoriesOpen(true)}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-full border border-line bg-card text-sm font-semibold text-ink active:bg-paper"
+          >
+            <TagIcon size={16} className="text-accent" />
+            Categories
+          </button>
+        </div>
+
+        {visibleItems.length === 0 ? (
+          <Card>
+            {businessItems.length === 0 ? (
+              <>
+                <EmptyState
+                  title="No items yet"
+                  message="Add your first item to start tracking stock."
+                />
+                <div className="px-6 pb-8 flex justify-center">
+                  <Button onClick={openAddItem}>
+                    <PlusIcon size={16} />
+                    Add Item
+                  </Button>
+                </div>
+              </>
+            ) : search.trim() ? (
+              <>
+                <EmptyState
+                  title={`No items found for "${search.trim()}"`}
+                  message="Try a different name or barcode."
+                />
+                <div className="px-6 pb-8 flex justify-center">
+                  <Button variant="outline" onClick={() => setSearch("")}>
+                    Clear Search
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <EmptyState
+                  title={
+                    selectedCategoryName
+                      ? `No items in ${selectedCategoryName}`
+                      : "No items here"
+                  }
+                  message="Items you add to this category will show here."
+                />
+                <div className="px-6 pb-8 flex justify-center">
+                  <Button onClick={openAddItem}>
+                    <PlusIcon size={16} />
+                    Add Item
+                  </Button>
+                </div>
+              </>
+            )}
+          </Card>
+        ) : (
+          <Card className="divide-y divide-line overflow-hidden">
+            {visibleItems.map((item) => {
+              const available = availableStock(state, item.id);
+              const categoryName = item.categoryId
+                ? categoryNameById.get(item.categoryId)
+                : undefined;
+              const metaParts = [
+                categoryName ?? "No category",
+                item.barcode ? `Barcode ${item.barcode}` : null,
+              ].filter(Boolean);
+              const priceParts = [
+                item.purchasePrice > 0
+                  ? `Buy ${formatINR(item.purchasePrice)}`
+                  : null,
+                item.salePrice > 0
+                  ? `Sell ${formatINR(item.salePrice)}`
+                  : null,
+              ].filter(Boolean);
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => openEditItem(item.id)}
+                  className="w-full text-left px-4 py-3.5 min-h-[64px] flex items-center gap-3 active:bg-paper"
+                >
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[15px] font-semibold text-ink truncate">
+                      {item.name}
+                    </p>
+                    <p className="text-[13px] text-muted truncate mt-0.5">
+                      {metaParts.join(" · ")}
+                    </p>
+                    {priceParts.length > 0 && (
+                      <p className="text-[13px] text-muted truncate">
+                        {priceParts.join(" · ")}
+                      </p>
+                    )}
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p
+                      className={`text-[17px] leading-6 font-bold ${stockColorClass(available)}`}
+                    >
+                      {formatQty(available)}
+                      <span className="text-[12px] font-semibold text-muted ml-1">
+                        {item.unit}
+                      </span>
+                    </p>
+                    <p className="text-[11px] font-semibold text-muted">
+                      Available stock
+                    </p>
+                  </div>
+                  <ChevronRightIcon size={16} className="text-faint shrink-0" />
+                </button>
+              );
+            })}
+          </Card>
+        )}
+      </div>
+
+      {categoriesOpen && (
+        <CategoriesSheet onClose={() => setCategoriesOpen(false)} />
+      )}
+      {itemSheetOpen && (
+        <ItemFormSheet
+          key={editingItemId ?? "new"}
+          item={editingItem}
+          onClose={() => setItemSheetOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function ItemsPage() {
+  return (
+    <Suspense
+      fallback={<div className="px-4 pt-10 text-muted">Loading…</div>}
+    >
+      <ItemsPageInner />
+    </Suspense>
+  );
+}
