@@ -22,8 +22,10 @@ NEVER print/log/commit credential values. DB creds only from `.env.local`.
   currentBusinessId, session:{role, staffId, authId}, permissions }
 ```
 - Owner: everything, all businesses. Items include `availableStock`, `totalIn`,
-  `totalOut` computed server-side. Entries include lines with rates.
-- Staff: only assigned business; items WITHOUT prices/stock fields (id, businessId,
+  `totalOut` computed server-side, plus `lowStockThreshold` (number or null;
+  low = 0 < availableStock <= threshold, out = availableStock <= 0).
+  Entries include lines with rates.
+- Staff: only assigned business; items WITHOUT prices/stock/threshold fields (id, businessId,
   categoryId, name, barcode, unit only); categories of that business (no counts
   needed client-side); parties id+name only; staff list = only self (id,name,role,
   businessId); entries = own only (addedBy = their name), lines qty only (rate: 0
@@ -34,10 +36,41 @@ NEVER print/log/commit credential values. DB creds only from `.env.local`.
 ## Mutations (all server-side permission-checked; staff violations → 403)
 - Categories: `POST /api/categories` {businessId,name} · `PATCH /api/categories/[id]` {name} · `DELETE /api/categories/[id]` (owner only)
 - Items: `POST /api/items` · `PATCH /api/items/[id]` · `DELETE /api/items/[id]`
-  (owner only; delete blocked 409 if item used in entries)
+  (owner only; delete blocked 409 if item used in entries). Item names are
+  unique per business (case-insensitive index) — duplicate create/rename →
+  409 `An item named "…" already exists in this business.`
+  Both accept optional `lowStockThreshold` (number >= 0, or null/"" for no
+  alert; PATCH omitting it keeps the existing value).
+- CSV import: `POST /api/items/import` (owner only; staff -> 403)
+  `{businessId, duplicateMode: "update"|"skip", rows: [...]}`. Rows are
+  parsed client-side (`src/lib/csv.ts`, papaparse) for preview and
+  re-validated server-side with the same rules; cap 2,000 rows (2 MB file
+  cap client-side). Columns: name (required), category (auto-created,
+  case-insensitive reuse), unit, opening_stock, barcode,
+  low_stock_threshold — pure inventory, no price columns (unknown/price
+  columns in a file are ignored). Duplicate match: barcode, else
+  case-insensitive name; update overwrites category/unit/barcode/threshold
+  but opening_stock only when the item has no entries (else kept, counted
+  as `stockKept`). One transaction, all-or-nothing. Response:
+  `{ok, created, updated, skipped, stockKept, categoriesCreated,
+  categoryNames, issues: [{rowNumber, reason}]}`.
 - Parties: `POST /api/parties` · `PATCH /api/parties/[id]` · `DELETE /api/parties/[id]` (owner only)
 - Staff: `POST /api/staff` {name,phone} · `PATCH /api/staff/[id]` {name?,phone?,role?,businessId?} · `DELETE /api/staff/[id]` (owner only; cannot delete owner row / self)
-- Entries: `POST /api/entries` {businessId,type,partyId,lines:[{itemId,qty,rate}],date?,note?,number?}
+- Entries: `POST /api/entries` {businessId,type,partyId,lines:[{itemId,qty,rate}],date?,note?,number?,clientId?}
+  - Offline write-queue (Phase 3 Option A): `clientId` is a client-generated
+    UUID stored in `entries.client_id` (unique partial index). Re-submitting
+    the same `clientId` as the same login → 200 `{duplicate:true}` with the
+    existing entry, stock counted once; another login's `clientId` → 409
+    `code:"duplicate"` with no entry data. Server assigns the entry number
+    at sync; device-recorded `date` is kept (absurd future dates clamped).
+    Oversell → 409 `code:"oversell"`; owner `details:{itemId,available,requested}`,
+    staff `details:{itemId}` only (no quantities). Warehouse violation →
+    403 `code:"forbidden"`. Client queues only store_in/store_out offline
+    (IndexedDB outbox per login), syncs FIFO on launch/online/visibility/
+    manual tap + Background Sync (Chromium); 409/403/400 → needs-attention
+    on device, network/5xx → backoff retry. Service worker `public/sw.js`
+    caches the app shell (versioned), never API responses; bootstrap is
+    cached per login in IndexedDB (already permission-filtered).
   · `PATCH /api/entries/[id]` (owner only) · `DELETE /api/entries/[id]` (owner only)
   - Staff may POST only type store_in/store_out, businessId = assigned, partyId null
     or existing party of that business, rate ignored (server sets from item price:

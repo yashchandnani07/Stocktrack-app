@@ -183,11 +183,12 @@ try {
     await page.locator("select").first().selectOption({ label: "Metal" });
     await page.getByPlaceholder("Barcode number").fill("999000111");
     const nums = page.locator('input[type="number"]');
-    check("4 form has opening/purchase/sale inputs", (await nums.count()) === 3,
+    // opening, low-stock threshold, purchase, sale
+    check("4 form has opening/threshold/purchase/sale inputs", (await nums.count()) === 4,
       `count=${await nums.count()}`);
     await nums.nth(0).fill("7");
-    await nums.nth(1).fill("100");
-    await nums.nth(2).fill("200");
+    await nums.nth(2).fill("100");
+    await nums.nth(3).fill("200");
     await screenshot(page, "items-add");
     await page.getByRole("button", { name: "Add Item", exact: true }).last().click();
     check("4 sheet closed, item appears", await waitText("test item xyz") &&
@@ -200,7 +201,7 @@ try {
       !!items[0] && items[0].text.includes("Metal") &&
       items[0].text.includes("999000111") && items[0].text.includes("100") &&
       items[0].text.includes("200"), items[0]?.text);
-    const chips = await chipTexts();
+    const chips = await waitChips((c) => c.includes("Metal (4)"));
     check("4 Metal count becomes 4", chips.includes("Metal (4)"), chips.join(", "));
     check("4 All Items count 16", chips.includes("All Items (16)"));
     await screenshot(page, "items-add-result");
@@ -218,9 +219,9 @@ try {
     const nums = page.locator('input[type="number"]');
     check("5 opening prefilled 7, sale prefilled 200",
       (await nums.nth(0).inputValue()) === "7" &&
-      (await nums.nth(2).inputValue()) === "200");
+      (await nums.nth(3).inputValue()) === "200");
     await nums.nth(0).fill("10");
-    await nums.nth(2).fill("250");
+    await nums.nth(3).fill("250");
     await screenshot(page, "items-edit");
     await clickButton("Save Changes");
     await waitNoText("Stock summary");
@@ -244,7 +245,7 @@ try {
     await search("test item xyz");
     check("6 test item xyz gone", (await visibleItems()).length === 0);
     await search("");
-    const chips = await chipTexts();
+    const chips = await waitChips((c) => c.includes("All Items (15)"));
     check("6 Metal count back to 3", chips.includes("Metal (3)"), chips.join(", "));
     check("6 All Items back to 15", chips.includes("All Items (15)"));
   });
@@ -334,7 +335,8 @@ try {
     check("9 API duplicate 'METAL' -> 409", dup.status === 409,
       `got ${dup.status}: ${JSON.stringify(dup.body)}`);
     await closeSheet();
-    let chips = await chipTexts();
+    let chips = await waitChips(
+      (c) => c.includes("TestCat (0)") && c.includes("Metal (3)"));
     check("9 TestCat (0) chip appears, Metal still (3)",
       chips.includes("TestCat (0)") && chips.includes("Metal (3)"), chips.join(", "));
 
@@ -348,7 +350,7 @@ try {
     await clickButton("Save");
     check("9 renamed to TestCat2 in sheet", await waitText("TestCat2"));
     await closeSheet();
-    chips = await chipTexts();
+    chips = await waitChips((c) => c.includes("TestCat2 (0)"));
     check("9 TestCat2 (0) chip, old gone",
       chips.includes("TestCat2 (0)") && !chips.some((c) => c.startsWith("TestCat (")),
       chips.join(", "));
@@ -362,7 +364,7 @@ try {
     await clickButton("Delete Category");
     check("9 TestCat2 gone from sheet", await waitNoText("TestCat2"));
     await closeSheet();
-    chips = await chipTexts();
+    chips = await waitChips((c) => !c.some((x) => x.includes("TestCat")));
     check("9 TestCat2 chip gone", !chips.some((c) => c.includes("TestCat")));
 
     // Delete category with items: Dnsh toys (1 item) -> uncategorized.

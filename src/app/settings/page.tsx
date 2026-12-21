@@ -56,7 +56,7 @@ function SectionTitle({ title, count }: { title: string; count?: number }) {
 }
 
 export default function SettingsPage() {
-  const { state, actions, permissions, currentBusiness, currentStaff, hydrated } =
+  const { state, actions, permissions, currentBusiness, currentStaff, hydrated, online } =
     useStore();
   const [addOpen, setAddOpen] = useState(false);
   const [manageTarget, setManageTarget] = useState<{
@@ -257,7 +257,7 @@ export default function SettingsPage() {
           </div>
 
           <div className="px-4 pb-4 pt-3">
-            <Button onClick={() => setAddOpen(true)} className="w-full">
+            <Button onClick={() => setAddOpen(true)} disabled={!online} className="w-full">
               <svg
                 width="18"
                 height="18"
@@ -272,6 +272,11 @@ export default function SettingsPage() {
               </svg>
               Add Staff
             </Button>
+            {!online && (
+              <p className="text-[13px] text-muted mt-2">
+                Needs internet to make changes.
+              </p>
+            )}
           </div>
         </Card>
 

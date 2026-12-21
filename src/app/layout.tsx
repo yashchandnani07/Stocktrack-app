@@ -6,6 +6,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const fraunces = Fraunces({ subsets: ["latin"], variable: "--font-fraunces", weight: ["300","400","500","600"] });
 import { StoreProvider } from "@/lib/store";
 import AuthGate from "@/components/AuthGate";
+import OfflineStatus from "@/components/OfflineStatus";
 
 export const metadata: Metadata = {
   title: "StockTrack",
@@ -29,6 +30,7 @@ export default function RootLayout({
     <html lang="en" className={`${inter.variable} ${fraunces.variable}`}>
       <body>
         <StoreProvider>
+          <OfflineStatus />
           <AuthGate>{children}</AuthGate>
         </StoreProvider>
       </body>

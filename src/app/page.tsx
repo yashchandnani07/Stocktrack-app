@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import BusinessSwitcher from "@/components/BusinessSwitcher";
 import { Card, Chip, EmptyState, SearchInput } from "@/components/ui";
@@ -12,7 +12,13 @@ import {
   type RangeMode,
 } from "@/components/stock/dateRange";
 import { formatDateTime, formatINR, formatQty, toDateInputValue } from "@/lib/format";
-import { itemStockSummary, summaryForRange, useStore } from "@/lib/store";
+import {
+  availableStock,
+  isLowStock,
+  itemStockSummary,
+  summaryForRange,
+  useStore,
+} from "@/lib/store";
 import { ENTRY_TYPE_LABEL } from "@/lib/types";
 
 const RANGE_MODES: { id: RangeMode; label: string }[] = [
@@ -62,8 +68,15 @@ export default function StockHomePage() {
     useStore();
   const [mode, setMode] = useState<RangeMode>("daily");
   const [anchor, setAnchor] = useState<Date>(() => new Date());
+  // Single-select filter: "all", a category id, "low" or "out".
   const [categoryId, setCategoryId] = useState<string>("all");
   const [search, setSearch] = useState("");
+
+  // Arriving from Reports' low/out summary line: /?filter=low|out
+  useEffect(() => {
+    const f = new URLSearchParams(window.location.search).get("filter");
+    if (f === "low" || f === "out") setCategoryId(f);
+  }, []);
 
   const businessId = state.currentBusinessId;
   const period = useMemo(() => periodFor(mode, anchor), [mode, anchor]);
@@ -82,18 +95,39 @@ export default function StockHomePage() {
   }, [categories]);
 
   // A category picked in one business must not filter the other business.
+  // "low"/"out" are business-independent and stay selected across switch.
   const effectiveCategoryId =
-    categoryId === "all" || categories.some((c) => c.id === categoryId)
+    categoryId === "all" ||
+    categoryId === "low" ||
+    categoryId === "out" ||
+    categories.some((c) => c.id === categoryId)
       ? categoryId
       : "all";
+
+  const { lowCount, outCount } = useMemo(() => {
+    let low = 0;
+    let out = 0;
+    for (const i of state.items) {
+      if (i.businessId !== businessId) continue;
+      const available = availableStock(state, i.id);
+      if (available <= 0) out += 1;
+      else if (isLowStock(i, available)) low += 1;
+    }
+    return { lowCount: low, outCount: out };
+  }, [state, businessId]);
 
   const items = useMemo(() => {
     const q = search.trim().toLowerCase();
     return state.items
       .filter((i) => i.businessId === businessId)
-      .filter(
-        (i) => effectiveCategoryId === "all" || i.categoryId === effectiveCategoryId
-      )
+      .filter((i) => {
+        if (effectiveCategoryId === "all") return true;
+        if (effectiveCategoryId === "low")
+          return isLowStock(i, availableStock(state, i.id));
+        if (effectiveCategoryId === "out")
+          return availableStock(state, i.id) <= 0;
+        return i.categoryId === effectiveCategoryId;
+      })
       .filter(
         (i) =>
           !q ||
@@ -101,7 +135,7 @@ export default function StockHomePage() {
           i.barcode.toLowerCase().includes(q)
       )
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [state.items, businessId, effectiveCategoryId, search]);
+  }, [state, businessId, effectiveCategoryId, search]);
 
   const lastUpdatedByItem = useMemo(() => {
     const map = new Map<string, string>();
@@ -356,6 +390,20 @@ export default function StockHomePage() {
                 onClick={() => setCategoryId(c.id)}
               />
             ))}
+            <Chip
+              label={lowCount > 0 ? `Low stock · ${lowCount}` : "Low stock"}
+              active={effectiveCategoryId === "low"}
+              onClick={() =>
+                setCategoryId(effectiveCategoryId === "low" ? "all" : "low")
+              }
+            />
+            <Chip
+              label={outCount > 0 ? `Out of stock · ${outCount}` : "Out of stock"}
+              active={effectiveCategoryId === "out"}
+              onClick={() =>
+                setCategoryId(effectiveCategoryId === "out" ? "all" : "out")
+              }
+            />
           </div>
 
           {items.length === 0 ? (
@@ -363,9 +411,15 @@ export default function StockHomePage() {
               <EmptyState
                 title="No items found"
                 message={
-                  search.trim() || effectiveCategoryId !== "all"
-                    ? "Try a different search or category."
-                    : `No items in ${currentBusiness.name} yet. Tap Add Item to create one.`
+                  search.trim()
+                    ? "Try a different search."
+                    : effectiveCategoryId === "low"
+                      ? "No items are low on stock."
+                      : effectiveCategoryId === "out"
+                        ? "No items are out of stock."
+                        : effectiveCategoryId !== "all"
+                          ? "Try a different category."
+                          : `No items in ${currentBusiness.name} yet. Tap Add Item to create one.`
                 }
               />
             </Card>

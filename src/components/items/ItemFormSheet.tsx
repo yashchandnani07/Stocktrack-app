@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useStore, itemStockSummary } from "@/lib/store";
+import { isLowStock, useStore, itemStockSummary } from "@/lib/store";
 import { ENTRY_TYPE_LABEL, entryDirection, type Item } from "@/lib/types";
 import { formatDate, formatQty } from "@/lib/format";
 import {
@@ -23,9 +23,9 @@ function parseNumber(value: string): number | null {
   return n;
 }
 
-function stockColorClass(available: number): string {
+function stockColorClass(item: Item | null, available: number): string {
   if (available <= 0) return "text-danger";
-  if (available <= 5) return "text-amber";
+  if (item && isLowStock(item, available)) return "text-amber";
   return "text-accent";
 }
 
@@ -55,6 +55,11 @@ export default function ItemFormSheet({
   );
   const [salePrice, setSalePrice] = useState(
     item && item.salePrice ? String(item.salePrice) : ""
+  );
+  const [lowStockThreshold, setLowStockThreshold] = useState(
+    item && item.lowStockThreshold !== null && item.lowStockThreshold !== undefined
+      ? String(item.lowStockThreshold)
+      : ""
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -123,6 +128,12 @@ export default function ItemFormSheet({
       setError("Sale price must be 0 or more.");
       return;
     }
+    const threshold =
+      lowStockThreshold.trim() === "" ? null : parseNumber(lowStockThreshold);
+    if (threshold === null && lowStockThreshold.trim() !== "") {
+      setError("Low stock alert must be 0 or more.");
+      return;
+    }
 
     const input = {
       categoryId: categoryId === "" ? null : categoryId,
@@ -132,6 +143,7 @@ export default function ItemFormSheet({
       openingStock: opening,
       purchasePrice: purchase,
       salePrice: sale,
+      lowStockThreshold: threshold,
     };
 
     if (busy) return;
@@ -277,6 +289,22 @@ export default function ItemFormSheet({
           </Field>
         </div>
 
+        <Field
+          label="Low stock alert at"
+          hint="Leave blank for no alert. The item shows as low when stock is at or below this number."
+        >
+          <input
+            value={lowStockThreshold}
+            onChange={(e) => setLowStockThreshold(e.target.value)}
+            placeholder="e.g. 5"
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            className={inputClass}
+          />
+        </Field>
+
         <div className="grid grid-cols-2 gap-3">
           <Field label="Purchase price (₹)">
             <input
@@ -331,7 +359,7 @@ export default function ItemFormSheet({
                   <p
                     className={`text-[17px] font-bold ${
                       cell.label === "Available"
-                        ? stockColorClass(cell.value)
+                        ? stockColorClass(item, cell.value)
                         : "text-ink"
                     }`}
                   >

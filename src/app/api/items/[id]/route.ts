@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { query, withTransaction } from "@/lib/server/db";
 import { requireOwner } from "@/lib/server/auth";
-import { validateCategory } from "@/lib/server/catalog";
+import {
+  assertItemNameFree,
+  parseLowStockThreshold,
+  validateCategory,
+} from "@/lib/server/catalog";
 import { fail, handle, iso, num, readBody } from "@/lib/server/http";
 import { availableStockMap } from "@/lib/server/entries";
 
@@ -17,6 +21,7 @@ interface ItemDbRow {
   opening_stock: string;
   purchase_price: string;
   sale_price: string;
+  low_stock_threshold: string | null;
   created_at: string | Date;
 }
 
@@ -31,6 +36,8 @@ function serialize(i: ItemDbRow) {
     openingStock: num(i.opening_stock),
     purchasePrice: num(i.purchase_price),
     salePrice: num(i.sale_price),
+    lowStockThreshold:
+      i.low_stock_threshold === null ? null : num(i.low_stock_threshold),
     createdAt: iso(i.created_at),
   };
 }
@@ -78,32 +85,49 @@ export const PATCH = handle(async (req, { params }) => {
   const openingStock = numeric("openingStock", existing.opening_stock, "Opening stock");
   const purchasePrice = numeric("purchasePrice", existing.purchase_price, "Purchase price");
   const salePrice = numeric("salePrice", existing.sale_price, "Sale price");
+  const lowStockThreshold = parseLowStockThreshold(
+    body.lowStockThreshold,
+    existing.low_stock_threshold === null
+      ? null
+      : num(existing.low_stock_threshold)
+  );
 
   await validateCategory(categoryId as string | null, existing.business_id);
+  await assertItemNameFree(existing.business_id, name as string, id);
 
-  const updated = await withTransaction(async (client) => {
-    await client.query("select pg_advisory_xact_lock(hashtext($1))", [
-      existing.business_id,
-    ]);
-    // Lowering opening stock must not drive available stock below zero.
-    if (openingStock !== num(existing.opening_stock)) {
-      const available = (await availableStockMap(client, [id])).get(id) ?? 0;
-      const after = available - num(existing.opening_stock) + openingStock;
-      if (after < -1e-9) {
-        fail(
-          409,
-          `This change would make stock of ${existing.name} go below zero. Fix the later entries first.`
-        );
+  let updated: ItemDbRow;
+  try {
+    updated = await withTransaction(async (client) => {
+      await client.query("select pg_advisory_xact_lock(hashtext($1))", [
+        existing.business_id,
+      ]);
+      // Lowering opening stock must not drive available stock below zero.
+      if (openingStock !== num(existing.opening_stock)) {
+        const available = (await availableStockMap(client, [id])).get(id) ?? 0;
+        const after = available - num(existing.opening_stock) + openingStock;
+        if (after < -1e-9) {
+          fail(
+            409,
+            `This change would make stock of ${existing.name} go below zero. Fix the later entries first.`
+          );
+        }
       }
+      const { rows: updatedRows } = await client.query(
+        `update items set name=$1, category_id=$2, barcode=$3, unit=$4,
+                opening_stock=$5, purchase_price=$6, sale_price=$7,
+                low_stock_threshold=$8
+          where id=$9 returning *`,
+        [name, categoryId, barcode, unit, openingStock, purchasePrice, salePrice, lowStockThreshold, id]
+      );
+      return updatedRows[0] as ItemDbRow;
+    });
+  } catch (err) {
+    // Race with a concurrent rename/create of the same name.
+    if ((err as { code?: string })?.code === "23505") {
+      fail(409, `An item named "${name}" already exists in this business.`);
     }
-    const { rows: updatedRows } = await client.query(
-      `update items set name=$1, category_id=$2, barcode=$3, unit=$4,
-              opening_stock=$5, purchase_price=$6, sale_price=$7
-        where id=$8 returning *`,
-      [name, categoryId, barcode, unit, openingStock, purchasePrice, salePrice, id]
-    );
-    return updatedRows[0] as ItemDbRow;
-  });
+    throw err;
+  }
 
   const item = serialize(updated);
   return NextResponse.json({ ok: true, value: item, item });
