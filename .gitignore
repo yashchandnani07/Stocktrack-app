@@ -15,3 +15,6 @@ node_modules
 tests/logs/
 
 hidden-tools/
+
+# Vercel CLI link state
+.vercel/

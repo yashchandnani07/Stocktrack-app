@@ -68,7 +68,7 @@ export function Chip({
   return (
     <button
       onClick={onClick}
-      className={`shrink-0 min-h-[40px] px-4 rounded-full text-sm font-semibold border transition-colors ${
+      className={`shrink-0 min-h-[44px] px-4 rounded-full text-sm font-semibold border transition-colors ${
         active
           ? "bg-white text-black border-white"
           : "bg-card text-muted border-line active:bg-paper"

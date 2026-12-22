@@ -152,8 +152,10 @@ try {
     await waitText("Available stock");
     await page.getByPlaceholder("Search items or barcode").fill("metal plane silver");
     await sleep(400);
-    await page.locator("button", { hasText: "Available stock" })
+    // Row tap opens item detail; Edit there opens the form sheet.
+    await page.locator('a[aria-label$="stock details"]')
       .filter({ hasText: "metal plane silver" }).first().click();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByRole("heading", { name: "Edit Item", exact: true }).waitFor();
     const field = page.getByPlaceholder("e.g. 5");
     check("3 'Low stock alert at' field present",
@@ -250,8 +252,10 @@ try {
     await waitText("Available stock");
     await page.getByPlaceholder("Search items or barcode").fill("metal plane silver");
     await sleep(400);
-    await page.locator("button", { hasText: "Available stock" })
+    // Row tap opens item detail; Edit there opens the form sheet.
+    await page.locator('a[aria-label$="stock details"]')
       .filter({ hasText: "metal plane silver" }).first().click();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByRole("heading", { name: "Edit Item", exact: true }).waitFor();
     const field = page.getByPlaceholder("e.g. 5");
     check("8 threshold prefilled 6", (await field.inputValue()) === "6");

@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { Card } from "@/components/ui";
 import { formatDate, formatQty } from "@/lib/format";
 import type { Item } from "@/lib/types";
 import { isLowStock, type ItemStockSummary } from "@/lib/store";
@@ -64,7 +63,11 @@ export function ItemCard({
     .join(" · ");
 
   return (
-    <Card className="p-4">
+    <Link
+      href={`/items/${item.id}?from=stock`}
+      aria-label={`${item.name} stock details`}
+      className="block bg-card border border-line rounded-card shadow-card p-4 active:bg-paper"
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[17px] font-semibold text-ink leading-snug break-words">
@@ -109,6 +112,6 @@ export function ItemCard({
         <Stat label="Stock Out" value={formatQty(summary.totalOut)} />
         <Stat label="Opening" value={formatQty(summary.opening)} />
       </div>
-    </Card>
+    </Link>
   );
 }

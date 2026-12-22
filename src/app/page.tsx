@@ -20,6 +20,16 @@ import {
   useStore,
 } from "@/lib/store";
 import { ENTRY_TYPE_LABEL } from "@/lib/types";
+import FilterSortSheet, {
+  FilterSortButton,
+} from "@/components/items/FilterSortSheet";
+import {
+  DEFAULT_FILTER_SORT,
+  applyFilterSort,
+  loadFilterSort,
+  saveFilterSort,
+  type ItemFilterSort,
+} from "@/lib/itemFilter";
 
 const RANGE_MODES: { id: RangeMode; label: string }[] = [
   { id: "daily", label: "Daily" },
@@ -71,6 +81,19 @@ export default function StockHomePage() {
   // Single-select filter: "all", a category id, "low" or "out".
   const [categoryId, setCategoryId] = useState<string>("all");
   const [search, setSearch] = useState("");
+  // Filter & Sort sheet state: separate dimension from the category /
+  // Low / Out chips above; everything combines with AND. Persisted in
+  // sessionStorage, shared with the Items page.
+  const [filterSort, setFilterSort] =
+    useState<ItemFilterSort>(DEFAULT_FILTER_SORT);
+  const [filterSortOpen, setFilterSortOpen] = useState(false);
+  useEffect(() => {
+    setFilterSort(loadFilterSort());
+  }, []);
+  const applyFilterSortValue = (v: ItemFilterSort) => {
+    setFilterSort(v);
+    saveFilterSort(v);
+  };
 
   // Arriving from Reports' low/out summary line: /?filter=low|out
   useEffect(() => {
@@ -118,7 +141,7 @@ export default function StockHomePage() {
 
   const items = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return state.items
+    const chipFiltered = state.items
       .filter((i) => i.businessId === businessId)
       .filter((i) => {
         if (effectiveCategoryId === "all") return true;
@@ -133,9 +156,11 @@ export default function StockHomePage() {
           !q ||
           i.name.toLowerCase().includes(q) ||
           i.barcode.toLowerCase().includes(q)
-      )
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [state, businessId, effectiveCategoryId, search]);
+      );
+    return applyFilterSort(chipFiltered, filterSort, (i) =>
+      availableStock(state, i.id)
+    );
+  }, [state, businessId, effectiveCategoryId, search, filterSort]);
 
   const lastUpdatedByItem = useMemo(() => {
     const map = new Map<string, string>();
@@ -374,6 +399,12 @@ export default function StockHomePage() {
             placeholder="Search item name or barcode"
           />
 
+          <FilterSortButton
+            value={filterSort}
+            onOpen={() => setFilterSortOpen(true)}
+            onReset={() => applyFilterSortValue(DEFAULT_FILTER_SORT)}
+          />
+
           <div
             className="-mx-4 px-4 flex gap-2 overflow-x-auto pb-1"
             style={{ scrollbarWidth: "none" }}
@@ -420,7 +451,9 @@ export default function StockHomePage() {
                         ? "No items are out of stock."
                         : effectiveCategoryId !== "all"
                           ? "Try a different category."
-                          : `No items in ${currentBusiness.name} yet. Tap Add Item to create one.`
+                          : filterSort.filter !== "all"
+                            ? "No items match this filter. Tap Reset to clear it."
+                            : `No items in ${currentBusiness.name} yet. Tap Add Item to create one.`
                 }
               />
             </Card>
@@ -439,6 +472,14 @@ export default function StockHomePage() {
           )}
         </section>
       </div>
+
+      {filterSortOpen && (
+        <FilterSortSheet
+          value={filterSort}
+          onApply={applyFilterSortValue}
+          onClose={() => setFilterSortOpen(false)}
+        />
+      )}
     </div>
   );
 }

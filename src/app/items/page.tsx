@@ -24,6 +24,16 @@ import CategoriesSheet from "@/components/items/CategoriesSheet";
 import ItemFormSheet from "@/components/items/ItemFormSheet";
 import ImportCsvSheet from "@/components/items/ImportCsvSheet";
 import { ChevronRightIcon, PlusIcon, TagIcon } from "@/components/items/icons";
+import FilterSortSheet, {
+  FilterSortButton,
+} from "@/components/items/FilterSortSheet";
+import {
+  DEFAULT_FILTER_SORT,
+  applyFilterSort,
+  loadFilterSort,
+  saveFilterSort,
+  type ItemFilterSort,
+} from "@/lib/itemFilter";
 
 /** Selected filter: "all", "none" (uncategorized), or a category id. */
 type CategoryFilter = string;
@@ -44,6 +54,18 @@ function ItemsPageInner() {
   const [itemSheetOpen, setItemSheetOpen] = useState(false);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  // Filter & Sort: shared with Stock home via sessionStorage; combines
+  // (AND) with category chips + search + business switcher.
+  const [filterSort, setFilterSort] =
+    useState<ItemFilterSort>(DEFAULT_FILTER_SORT);
+  const [filterSortOpen, setFilterSortOpen] = useState(false);
+  useEffect(() => {
+    setFilterSort(loadFilterSort());
+  }, []);
+  const applyFilterSortValue = (v: ItemFilterSort) => {
+    setFilterSort(v);
+    saveFilterSort(v);
+  };
 
   // Open the Add Item sheet when arriving with ?add=1 (Stock home link).
   const addParamHandled = useRef(false);
@@ -95,26 +117,27 @@ function ItemsPageInner() {
 
   const visibleItems = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return businessItems
-      .filter((item) => {
-        if (effectiveFilter === "none" && item.categoryId !== null)
-          return false;
-        if (
-          effectiveFilter !== "all" &&
-          effectiveFilter !== "none" &&
-          item.categoryId !== effectiveFilter
-        )
-          return false;
-        if (
-          query &&
-          !item.name.toLowerCase().includes(query) &&
-          !item.barcode.toLowerCase().includes(query)
-        )
-          return false;
-        return true;
-      })
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [businessItems, effectiveFilter, search]);
+    const chipFiltered = businessItems.filter((item) => {
+      if (effectiveFilter === "none" && item.categoryId !== null)
+        return false;
+      if (
+        effectiveFilter !== "all" &&
+        effectiveFilter !== "none" &&
+        item.categoryId !== effectiveFilter
+      )
+        return false;
+      if (
+        query &&
+        !item.name.toLowerCase().includes(query) &&
+        !item.barcode.toLowerCase().includes(query)
+      )
+        return false;
+      return true;
+    });
+    return applyFilterSort(chipFiltered, filterSort, (item) =>
+      availableStock(state, item.id)
+    );
+  }, [businessItems, effectiveFilter, search, filterSort, state]);
 
   const categoryNameById = useMemo(
     () => new Map(categories.map((c) => [c.id, c.name])),
@@ -160,11 +183,6 @@ function ItemsPageInner() {
     setItemSheetOpen(true);
   }
 
-  function openEditItem(id: string) {
-    setEditingItemId(id);
-    setItemSheetOpen(true);
-  }
-
   return (
     <div className="pb-6">
       <PageHeader
@@ -203,6 +221,12 @@ function ItemsPageInner() {
           value={search}
           onChange={setSearch}
           placeholder="Search items or barcode"
+        />
+
+        <FilterSortButton
+          value={filterSort}
+          onOpen={() => setFilterSortOpen(true)}
+          onReset={() => applyFilterSortValue(DEFAULT_FILTER_SORT)}
         />
 
         <div className="flex gap-2 overflow-x-auto -mx-4 px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -270,6 +294,21 @@ function ItemsPageInner() {
                   </Button>
                 </div>
               </>
+            ) : filterSort.filter !== "all" ? (
+              <>
+                <EmptyState
+                  title="No items match this filter"
+                  message="Try a different filter, or reset it."
+                />
+                <div className="px-6 pb-8 flex justify-center">
+                  <Button
+                    variant="outline"
+                    onClick={() => applyFilterSortValue(DEFAULT_FILTER_SORT)}
+                  >
+                    Reset Filter
+                  </Button>
+                </div>
+              </>
             ) : (
               <>
                 <EmptyState
@@ -301,9 +340,10 @@ function ItemsPageInner() {
                 item.barcode ? `Barcode ${item.barcode}` : null,
               ].filter(Boolean);
               return (
-                <button
+                <Link
                   key={item.id}
-                  onClick={() => openEditItem(item.id)}
+                  href={`/items/${item.id}?from=items`}
+                  aria-label={`${item.name} stock details`}
                   className="w-full text-left px-4 py-3.5 min-h-[64px] flex items-center gap-3 active:bg-paper"
                 >
                   <div className="flex-1 min-w-0">
@@ -333,13 +373,20 @@ function ItemsPageInner() {
                     </p>
                   </div>
                   <ChevronRightIcon size={16} className="text-faint shrink-0" />
-                </button>
+                </Link>
               );
             })}
           </Card>
         )}
       </div>
 
+      {filterSortOpen && (
+        <FilterSortSheet
+          value={filterSort}
+          onApply={applyFilterSortValue}
+          onClose={() => setFilterSortOpen(false)}
+        />
+      )}
       {categoriesOpen && (
         <CategoriesSheet onClose={() => setCategoriesOpen(false)} />
       )}

@@ -94,11 +94,27 @@ function NewEntryForm() {
     if (!permissions.allowedEntryTypes.includes(type)) type = "store_in";
     setEntryType(type);
 
+    // ?business=<id> (owner only, e.g. from the item detail screen's
+    // warehouse filter): switch the working warehouse first so the
+    // prefilled item/party resolve in that warehouse. Staff stay locked
+    // to their assigned warehouse; the param is ignored for them.
+    let targetBusinessId = businessId;
+    const businessParam = searchParams.get("business");
+    if (
+      isOwner &&
+      businessParam &&
+      businessParam !== businessId &&
+      state.businesses.some((b) => b.id === businessParam)
+    ) {
+      actions.setBusiness(businessParam);
+      targetBusinessId = businessParam;
+    }
+
     const partyParam = searchParams.get("party");
     if (
       partyParam &&
       state.parties.some(
-        (p) => p.id === partyParam && p.businessId === businessId
+        (p) => p.id === partyParam && p.businessId === targetBusinessId
       )
     ) {
       setPartyId(partyParam);
@@ -107,7 +123,7 @@ function NewEntryForm() {
     const itemParam = searchParams.get("item");
     if (itemParam) {
       const item = state.items.find(
-        (i) => i.id === itemParam && i.businessId === businessId
+        (i) => i.id === itemParam && i.businessId === targetBusinessId
       );
       if (item) {
         setLines([makeLine(item)]);
