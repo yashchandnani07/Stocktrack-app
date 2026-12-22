@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
-import type { EntryType, PartyType } from "@/lib/types";
 import {
   Button,
   EmptyState,
@@ -13,24 +12,16 @@ import {
   inputClass,
 } from "@/components/ui";
 
-const PARTY_TYPE_LABEL: Record<PartyType, string> = {
-  supplier: "Supplier",
-  customer: "Customer",
-  both: "Supplier & Customer",
-};
-
 export default function PartySheet({
   open,
   onClose,
   businessId,
-  entryType,
   selectedId,
   onSelect,
 }: {
   open: boolean;
   onClose: () => void;
   businessId: string;
-  entryType: EntryType;
   selectedId: string | null;
   onSelect: (partyId: string | null) => void;
 }) {
@@ -39,20 +30,11 @@ export default function PartySheet({
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [type, setType] = useState<PartyType>(
-    entryType === "sale" ? "customer" : "supplier"
-  );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const parties = useMemo(() => {
     const q = search.trim().toLowerCase();
-    // Suppliers first on purchase, customers first on sale; all parties stay listed.
-    const preferred: PartyType =
-      entryType === "sale" || entryType === "store_out"
-        ? "customer"
-        : "supplier";
-    const rank = (t: PartyType) => (t === preferred ? 0 : t === "both" ? 1 : 2);
     return state.parties
       .filter((p) => p.businessId === businessId)
       .filter(
@@ -62,8 +44,8 @@ export default function PartySheet({
           // Staff never see phone numbers, so don't match on them either.
           (permissions.isOwner && p.phone.toLowerCase().includes(q))
       )
-      .sort((a, b) => rank(a.type) - rank(b.type) || a.name.localeCompare(b.name));
-  }, [state.parties, businessId, search, entryType, permissions.isOwner]);
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [state.parties, businessId, search, permissions.isOwner]);
 
   function close() {
     setSearch("");
@@ -80,7 +62,7 @@ export default function PartySheet({
   async function addParty() {
     if (busy) return;
     setBusy(true);
-    const res = await actions.addParty({ name, phone: phone.trim(), type });
+    const res = await actions.addParty({ name, phone: phone.trim() });
     setBusy(false);
     if (!res.ok) {
       setError(res.error);
@@ -124,12 +106,11 @@ export default function PartySheet({
                 <span className="block text-[15px] font-semibold text-ink truncate">
                   {party.name}
                 </span>
-                <span className="block text-[13px] text-muted">
-                  {PARTY_TYPE_LABEL[party.type]}
-                  {permissions.isOwner && party.phone
-                    ? ` · ${party.phone}`
-                    : ""}
-                </span>
+                {permissions.isOwner && online && party.phone && (
+                  <span className="block text-[13px] text-muted">
+                    {party.phone}
+                  </span>
+                )}
               </span>
             </button>
           ))}
@@ -145,7 +126,7 @@ export default function PartySheet({
           )}
         </div>
 
-        {permissions.isOwner && online &&
+        {permissions.isOwner &&
           (showAdd ? (
             <div className="bg-card border border-line rounded-card p-4 space-y-3">
               <p className="text-[15px] font-bold text-ink">Add new party</p>
@@ -167,23 +148,6 @@ export default function PartySheet({
                   className={inputClass}
                 />
               </Field>
-              <Field label="Type">
-                <div className="grid grid-cols-3 gap-2">
-                  {(Object.keys(PARTY_TYPE_LABEL) as PartyType[]).map((t) => (
-                    <button
-                      key={t}
-                      onClick={() => setType(t)}
-                      className={`min-h-[44px] px-2 rounded-xl text-sm font-semibold border ${
-                        type === t
-                          ? "bg-accent text-black border-accent"
-                          : "bg-card text-muted border-line active:bg-paper"
-                      }`}
-                    >
-                      {t === "both" ? "Both" : PARTY_TYPE_LABEL[t]}
-                    </button>
-                  ))}
-                </div>
-              </Field>
               <div className="flex gap-2">
                 <Button onClick={addParty} className="flex-1" disabled={busy}>
                   Add party
@@ -196,10 +160,7 @@ export default function PartySheet({
           ) : (
             <Button
               variant="outline"
-              onClick={() => {
-                setType(entryType === "sale" ? "customer" : "supplier");
-                setShowAdd(true);
-              }}
+              onClick={() => setShowAdd(true)}
               className="w-full"
             >
               <PlusIcon /> Add new party

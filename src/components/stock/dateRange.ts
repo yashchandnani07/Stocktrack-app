@@ -80,20 +80,14 @@ export function shiftAnchor(mode: RangeMode, anchor: Date, dir: 1 | -1): Date {
   return x;
 }
 
-export type ReportPreset = "today" | "last7" | "thisMonth" | "lastMonth";
+export type ReportPreset = "today" | "thisWeek" | "thisMonth" | "lastMonth";
 
 export function presetRange(preset: ReportPreset, now = new Date()): DateRange {
   switch (preset) {
     case "today":
       return periodFor("daily", now);
-    case "last7": {
-      const from = startOfDay(addDays(now, -6));
-      return {
-        from,
-        to: endOfDay(now),
-        label: `${shortDate(from)} – ${fullDate(now)}`,
-      };
-    }
+    case "thisWeek":
+      return periodFor("weekly", now);
     case "thisMonth":
       return periodFor("monthly", now);
     case "lastMonth": {

@@ -5,18 +5,18 @@ import Link from "next/link";
 import BusinessSwitcher from "@/components/BusinessSwitcher";
 import { Card, EmptyState } from "@/components/ui";
 import { presetRange, type ReportPreset } from "@/components/stock/dateRange";
-import { formatINR, formatQty } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 import { isLowStock, itemStockSummary, summaryForRange, useStore } from "@/lib/store";
 import { ENTRY_TYPE_LABEL, type EntryType } from "@/lib/types";
 
 const PRESETS: { id: ReportPreset; label: string }[] = [
   { id: "today", label: "Today" },
-  { id: "last7", label: "Last 7 days" },
+  { id: "thisWeek", label: "This week" },
   { id: "thisMonth", label: "This month" },
   { id: "lastMonth", label: "Last month" },
 ];
 
-const ENTRY_TYPES: EntryType[] = ["purchase", "store_in", "sale", "store_out"];
+const ENTRY_TYPES: EntryType[] = ["store_in", "store_out"];
 
 function BackHeader({ subtitle }: { subtitle?: string }) {
   return (
@@ -53,9 +53,7 @@ export default function ReportsPage() {
 
   const entryCounts = useMemo(() => {
     const counts: Record<EntryType, number> = {
-      purchase: 0,
       store_in: 0,
-      sale: 0,
       store_out: 0,
     };
     for (const e of state.entries) {
@@ -75,7 +73,7 @@ export default function ReportsPage() {
     return (id: string | null) => (id ? map.get(id) ?? "No category" : "No category");
   }, [state.categories, businessId]);
 
-  /** Current (all-time) stock per item, valued at purchase price. */
+  /** Current (all-time) stock quantity per item. */
   const itemRows = useMemo(() => {
     return state.items
       .filter((i) => i.businessId === businessId)
@@ -84,7 +82,6 @@ export default function ReportsPage() {
         return {
           item,
           ...s,
-          value: s.available * item.purchasePrice,
         };
       })
       .sort(
@@ -93,16 +90,15 @@ export default function ReportsPage() {
       );
   }, [state, businessId]);
 
+  const totalAvailable = itemRows.reduce((sum, r) => sum + r.available, 0);
   const lowCount = itemRows.filter((r) => isLowStock(r.item, r.available)).length;
   const outCount = itemRows.filter((r) => r.available <= 0).length;
 
-  const totalStockValue = itemRows.reduce((sum, r) => sum + r.value, 0);
-  const totalAvailable = itemRows.reduce((sum, r) => sum + r.available, 0);
-
+  /** Current stock quantity by category. */
   const categoryRows = useMemo(() => {
     const map = new Map<
       string,
-      { key: string; name: string; itemCount: number; available: number; value: number }
+      { key: string; name: string; itemCount: number; available: number }
     >();
     for (const row of itemRows) {
       const key = row.item.categoryId ?? "__none__";
@@ -112,15 +108,47 @@ export default function ReportsPage() {
         name,
         itemCount: 0,
         available: 0,
-        value: 0,
       };
       agg.itemCount += 1;
       agg.available += row.available;
-      agg.value += row.value;
       map.set(key, agg);
     }
-    return [...map.values()].sort((a, b) => b.value - a.value);
+    return [...map.values()].sort((a, b) => b.available - a.available);
   }, [itemRows, categoryName]);
+
+  /** Quantity movement by category for the selected period. */
+  const categoryMovement = useMemo(() => {
+    const itemCategory = new Map(
+      state.items
+        .filter((i) => i.businessId === businessId)
+        .map((i) => [i.id, i.categoryId])
+    );
+    const map = new Map<
+      string,
+      { key: string; name: string; qtyIn: number; qtyOut: number }
+    >();
+    for (const e of state.entries) {
+      if (e.businessId !== businessId) continue;
+      const d = new Date(e.date);
+      if (d < range.from || d > range.to) continue;
+      for (const line of e.lines) {
+        const categoryId = itemCategory.get(line.itemId) ?? null;
+        const key = categoryId ?? "__none__";
+        const agg = map.get(key) ?? {
+          key,
+          name: categoryName(categoryId),
+          qtyIn: 0,
+          qtyOut: 0,
+        };
+        if (e.type === "store_in") agg.qtyIn += line.qty;
+        else agg.qtyOut += line.qty;
+        map.set(key, agg);
+      }
+    }
+    return [...map.values()].sort(
+      (a, b) => b.qtyIn + b.qtyOut - (a.qtyIn + a.qtyOut)
+    );
+  }, [state.entries, state.items, businessId, range, categoryName]);
 
   if (!hydrated) {
     return <div className="px-4 pt-10 text-muted">Loading…</div>;
@@ -199,35 +227,36 @@ export default function ReportsPage() {
             <div className="grid grid-cols-3 gap-3">
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
-                  Sales
+                  Stock In qty
                 </p>
                 <p className="font-serif text-[24px] leading-7 font-normal text-ink mt-1 break-words">
-                  {formatINR(summary.totalSales)}
+                  {formatQty(summary.qtyIn)}
                 </p>
               </div>
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
-                  Purchase
+                  Stock Out qty
                 </p>
                 <p className="font-serif text-[24px] leading-7 font-normal text-ink mt-1 break-words">
-                  {formatINR(summary.totalPurchase)}
+                  {formatQty(summary.qtyOut)}
                 </p>
               </div>
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
-                  Profit
+                  Net qty
                 </p>
                 <p
                   className={`font-serif text-[24px] leading-7 font-normal mt-1 break-words ${
-                    summary.totalProfit < 0 ? "text-danger" : "text-accent"
+                    summary.netQty < 0 ? "text-danger" : "text-accent"
                   }`}
                 >
-                  {formatINR(summary.totalProfit)}
+                  {summary.netQty > 0 ? "+" : ""}
+                  {formatQty(summary.netQty)}
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-3 mt-4 pt-4 border-t border-line">
+            <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-line">
               {ENTRY_TYPES.map((t) => (
                 <div key={t} className="min-w-0">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
@@ -250,7 +279,7 @@ export default function ReportsPage() {
         <section>
           <h2 className="text-[16px] font-bold text-ink">Stock by item</h2>
           <p className="text-[13px] text-muted mt-0.5 mb-2">
-            Current stock, valued at purchase price.
+            Current stock quantity, all time.
           </p>
           {itemRows.length === 0 ? (
             <Card>
@@ -264,19 +293,17 @@ export default function ReportsPage() {
               <div>
                 <table className="w-full table-fixed border-collapse">
                   <colgroup>
-                    <col style={{ width: "36%" }} />
-                    <col style={{ width: "13%" }} />
-                    <col style={{ width: "13%" }} />
-                    <col style={{ width: "15%" }} />
-                    <col style={{ width: "23%" }} />
+                    <col style={{ width: "52%" }} />
+                    <col style={{ width: "16%" }} />
+                    <col style={{ width: "16%" }} />
+                    <col style={{ width: "16%" }} />
                   </colgroup>
                   <thead>
                     <tr className="border-b border-line text-left">
                       <th className={`${thClass} pl-3`}>Item</th>
                       <th className={`${thClass} text-right`}>In</th>
                       <th className={`${thClass} text-right`}>Out</th>
-                      <th className={`${thClass} text-right`}>Avail.</th>
-                      <th className={`${thClass} text-right pr-3`}>Value</th>
+                      <th className={`${thClass} text-right pr-3`}>Avail.</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
@@ -295,14 +322,11 @@ export default function ReportsPage() {
                           {formatQty(row.totalOut)}
                         </td>
                         <td
-                          className={`${tdClass} text-right font-bold ${
+                          className={`${tdClass} text-right font-bold pr-3 ${
                             row.available <= 0 ? "text-danger" : ""
                           }`}
                         >
                           {formatQty(row.available)}
-                        </td>
-                        <td className={`${tdClass} text-right font-semibold whitespace-normal break-words pr-3`}>
-                          {formatINR(row.value)}
                         </td>
                       </tr>
                     ))}
@@ -315,11 +339,8 @@ export default function ReportsPage() {
                       </td>
                       <td className={tdClass} />
                       <td className={tdClass} />
-                      <td className={`${tdClass} text-right font-bold`}>
+                      <td className={`${tdClass} text-right font-bold pr-3`}>
                         {formatQty(totalAvailable)}
-                      </td>
-                      <td className={`${tdClass} text-right font-bold text-accent whitespace-normal break-words pr-3`}>
-                        {formatINR(totalStockValue)}
                       </td>
                     </tr>
                   </tfoot>
@@ -333,7 +354,7 @@ export default function ReportsPage() {
         <section>
           <h2 className="text-[16px] font-bold text-ink">Stock by category</h2>
           <p className="text-[13px] text-muted mt-0.5 mb-2">
-            Current stock, valued at purchase price.
+            Current stock quantity, all time.
           </p>
           {categoryRows.length === 0 ? (
             <Card>
@@ -344,17 +365,15 @@ export default function ReportsPage() {
               <div>
                 <table className="w-full table-fixed border-collapse">
                   <colgroup>
-                    <col style={{ width: "38%" }} />
-                    <col style={{ width: "16%" }} />
-                    <col style={{ width: "18%" }} />
-                    <col style={{ width: "28%" }} />
+                    <col style={{ width: "56%" }} />
+                    <col style={{ width: "22%" }} />
+                    <col style={{ width: "22%" }} />
                   </colgroup>
                   <thead>
                     <tr className="border-b border-line text-left">
                       <th className={`${thClass} pl-3`}>Category</th>
                       <th className={`${thClass} text-right`}>Items</th>
-                      <th className={`${thClass} text-right`}>Avail.</th>
-                      <th className={`${thClass} text-right pr-3`}>Value</th>
+                      <th className={`${thClass} text-right pr-3`}>Avail.</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
@@ -364,11 +383,8 @@ export default function ReportsPage() {
                         <td className={`${tdClass} text-right`}>
                           {formatQty(row.itemCount)}
                         </td>
-                        <td className={`${tdClass} text-right font-bold`}>
+                        <td className={`${tdClass} text-right font-bold pr-3`}>
                           {formatQty(row.available)}
-                        </td>
-                        <td className={`${tdClass} text-right font-semibold whitespace-normal break-words pr-3`}>
-                          {formatINR(row.value)}
                         </td>
                       </tr>
                     ))}
@@ -379,11 +395,90 @@ export default function ReportsPage() {
                       <td className={`${tdClass} text-right font-bold`}>
                         {formatQty(itemRows.length)}
                       </td>
-                      <td className={`${tdClass} text-right font-bold`}>
+                      <td className={`${tdClass} text-right font-bold pr-3`}>
                         {formatQty(totalAvailable)}
                       </td>
-                      <td className={`${tdClass} text-right font-bold text-accent whitespace-normal break-words pr-3`}>
-                        {formatINR(totalStockValue)}
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </Card>
+          )}
+        </section>
+
+        {/* Quantity movement by category for the selected period */}
+        <section>
+          <h2 className="text-[16px] font-bold text-ink">
+            Movement by category
+          </h2>
+          <p className="text-[13px] text-muted mt-0.5 mb-2">
+            Quantity in and out for this period.
+          </p>
+          {categoryMovement.length === 0 ? (
+            <Card>
+              <EmptyState
+                title="No movement in this period"
+                message="Stock In and Stock Out quantities will show here."
+              />
+            </Card>
+          ) : (
+            <Card className="overflow-hidden">
+              <div>
+                <table className="w-full table-fixed border-collapse">
+                  <colgroup>
+                    <col style={{ width: "40%" }} />
+                    <col style={{ width: "20%" }} />
+                    <col style={{ width: "20%" }} />
+                    <col style={{ width: "20%" }} />
+                  </colgroup>
+                  <thead>
+                    <tr className="border-b border-line text-left">
+                      <th className={`${thClass} pl-3`}>Category</th>
+                      <th className={`${thClass} text-right`}>In qty</th>
+                      <th className={`${thClass} text-right`}>Out qty</th>
+                      <th className={`${thClass} text-right pr-3`}>Net</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {categoryMovement.map((row) => {
+                      const net = row.qtyIn - row.qtyOut;
+                      return (
+                        <tr key={row.key}>
+                          <td className={`${tdClass} font-semibold whitespace-normal break-words pl-3`}>{row.name}</td>
+                          <td className={`${tdClass} text-right`}>
+                            {formatQty(row.qtyIn)}
+                          </td>
+                          <td className={`${tdClass} text-right`}>
+                            {formatQty(row.qtyOut)}
+                          </td>
+                          <td
+                            className={`${tdClass} text-right font-bold pr-3 ${
+                              net < 0 ? "text-danger" : "text-accent"
+                            }`}
+                          >
+                            {net > 0 ? "+" : ""}
+                            {formatQty(net)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-line bg-paper">
+                      <td className={`${tdClass} font-bold pl-3`}>Total</td>
+                      <td className={`${tdClass} text-right font-bold`}>
+                        {formatQty(summary.qtyIn)}
+                      </td>
+                      <td className={`${tdClass} text-right font-bold`}>
+                        {formatQty(summary.qtyOut)}
+                      </td>
+                      <td
+                        className={`${tdClass} text-right font-bold pr-3 ${
+                          summary.netQty < 0 ? "text-danger" : "text-accent"
+                        }`}
+                      >
+                        {summary.netQty > 0 ? "+" : ""}
+                        {formatQty(summary.netQty)}
                       </td>
                     </tr>
                   </tfoot>

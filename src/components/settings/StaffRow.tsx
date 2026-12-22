@@ -14,7 +14,7 @@ function initials(name: string): string {
 
 export function roleLabel(member: StaffMember): string {
   if (member.role === "owner") return "Owner";
-  if (member.role === "operator") return "Sales Purchase Operator";
+  if (member.role === "operator") return "Stock Operator";
   return "No role assigned";
 }
 

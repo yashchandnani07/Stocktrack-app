@@ -2,16 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { Button, ErrorBanner, Field, Sheet, inputClass } from "@/components/ui";
-import type { PartyType } from "@/lib/types";
-import { PARTY_TYPE_LABEL } from "./party";
 
 export interface PartyFormValues {
   name: string;
   phone: string;
-  type: PartyType;
 }
-
-const TYPE_OPTIONS: PartyType[] = ["supplier", "customer", "both"];
 
 /**
  * Add / edit party bottom sheet. `onSave` returns an error string to show,
@@ -34,7 +29,6 @@ export default function PartyFormSheet({
 }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [type, setType] = useState<PartyType>("supplier");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -43,7 +37,6 @@ export default function PartyFormSheet({
     if (!open) return;
     setName(initial?.name ?? "");
     setPhone(initial?.phone ?? "");
-    setType(initial?.type ?? "supplier");
     setError("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -55,7 +48,7 @@ export default function PartyFormSheet({
       return;
     }
     setSaving(true);
-    const err = await onSave({ name: name.trim(), phone: phone.trim(), type });
+    const err = await onSave({ name: name.trim(), phone: phone.trim() });
     setSaving(false);
     if (err) {
       setError(err);
@@ -89,29 +82,6 @@ export default function PartyFormSheet({
             autoComplete="tel"
             className={inputClass}
           />
-        </Field>
-
-        <Field label="Type">
-          <div className="grid grid-cols-3 gap-2">
-            {TYPE_OPTIONS.map((t) => {
-              const active = type === t;
-              return (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setType(t)}
-                  aria-pressed={active}
-                  className={`min-h-[48px] rounded-xl border text-[15px] font-semibold transition-colors ${
-                    active
-                      ? "bg-accent text-black border-accent"
-                      : "bg-card text-muted border-line active:bg-paper"
-                  }`}
-                >
-                  {PARTY_TYPE_LABEL[t]}
-                </button>
-              );
-            })}
-          </div>
         </Field>
 
         <div className="flex gap-3 pt-1">

@@ -7,7 +7,7 @@ import { useStore, type OutboxRecord } from "@/lib/store";
 import { ENTRY_TYPE_LABEL } from "@/lib/types";
 
 /**
- * Queued (unsynced) entries at the top of Entry & Bill.
+ * Queued (unsynced) entries at the top of Entries.
  * Pending entries show "Pending" instead of a number — the server assigns
  * the real number at sync, never guessed here. Failed entries are
  * "Needs attention": tap for the plain reason, edit quantity, or discard.
@@ -169,7 +169,7 @@ export default function PendingEntries({
             </div>
 
             <p className="text-[13px] text-muted">
-              Voucher is available after this entry syncs.
+              Entry slip is available after this entry syncs.
             </p>
 
             {confirmDiscard ? (

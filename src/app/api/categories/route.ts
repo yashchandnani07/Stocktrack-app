@@ -11,18 +11,22 @@ export const POST = handle(async (req) => {
   const businessId = reqString(body, "businessId", "Business is required.");
   const name = reqString(body, "name", "Enter a category name.");
 
-  const biz = await query("select id from businesses where id = $1", [businessId]);
-  if (!biz.length) fail(400, "Business not found.");
-  const dup = await query(
-    "select id from categories where business_id = $1 and lower(name) = lower($2)",
-    [businessId, name]
-  );
-  if (dup.length) fail(409, "This category already exists.");
-
   const category = { id: uid("cat"), businessId, name };
-  await query(
-    "insert into categories (id, business_id, name) values ($1, $2, $3)",
+  // One hop on the happy path: insert only if the business exists and
+  // the name is free; diagnose the failure only when nothing inserted.
+  const inserted = await query(
+    `insert into categories (id, business_id, name)
+     select $1, $2, $3
+      where exists (select 1 from businesses where id = $2)
+        and not exists (select 1 from categories
+                         where business_id = $2 and lower(name) = lower($3))
+     returning id`,
     [category.id, businessId, name]
   );
+  if (!inserted.length) {
+    const biz = await query("select id from businesses where id = $1", [businessId]);
+    if (!biz.length) fail(400, "Business not found.");
+    fail(409, "This category already exists.");
+  }
   return NextResponse.json({ ok: true, value: category, category }, { status: 201 });
 });

@@ -37,21 +37,3 @@ export function parseLowStockThreshold(
   }
   return n;
 }
-
-/**
- * Item names are unique per business (case-insensitive; DB index
- * items_business_name_uidx). Friendly 409 instead of a raw DB error.
- */
-export async function assertItemNameFree(
-  businessId: string,
-  name: string,
-  excludeItemId?: string
-): Promise<void> {
-  const rows = await query<{ id: string }>(
-    "select id from items where business_id = $1 and lower(name) = lower($2)",
-    [businessId, name]
-  );
-  if (rows.length && rows[0].id !== excludeItemId) {
-    fail(409, `An item named "${name}" already exists in this business.`);
-  }
-}

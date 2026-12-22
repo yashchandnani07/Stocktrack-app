@@ -1,22 +1,24 @@
-// StockTrack Party tests — DB-backed app, phone width (390px), real clicks.
+// StockTrack Party tests — Phase 4 pure inventory, phone width (390px).
 //
-// Covers: owner party list with purchased/sold totals matching the seed
-// (scripts/seed.mjs), party detail + entries, add/edit/delete party
-// (persisted via API), quick New Purchase / New Sale from a party,
-// GD vs Glow party lists, and staff restrictions (owner-only Party tab,
-// no names/money leaked, party mutations 403, bootstrap parties id+name
-// only).
+// Covers: owner party list with Stock In/Out qty stats matching the seed
+// (scripts/seed.mjs), party detail + entries, add/edit/delete party as a
+// plain name/phone reference (no type, no money), quick Stock In / Stock
+// Out from a party, GD vs Glow party lists, and staff restrictions
+// (owner-only Party tab, no names/phones leaked, party mutations 403,
+// bootstrap parties id+name only, no money fields anywhere).
 //
-// Seed totals (GD): Alto purchased ₹3,780 (P6: 10×210 + 12×140), sold ₹0;
-// Ecco purchased ₹2,920 (P7: 6×220 + 5×320), sold ₹0; Amanora sold ₹3,494
-// (S41: 2×749 + 4×499), purchased ₹0; 4th setup sold ₹700 (S42: 2×350),
-// purchased ₹0 (its store_out does not count), 2 entries; missing ₹0/₹0.
-// Glow: Alto purchased ₹1,600 (P3: 10×160), sold ₹0.
+// Seed qty stats (GD): Alto in 22 (P6 10+12), out 0, 1 entry; Ecco in 11
+// (P7 6+5), out 0, 1; Amanora in 0, out 6 (S41 2+4), 1; 4th setup in 0,
+// out 5 (OUT3294 3 + S42 2), 2 entries; missing 0/0/0.
+// Glow: Alto in 10 (P3), out 0, 1 entry.
 //
 // Run (see README "Tests"): seed the party test DB, start the server
 // against it, then:
 //   STOCKTRACK_URL=http://localhost:3605 node tests/test-party.mjs
 // Logins come from TEST_OWNER_ID/PASSWORD + TEST_STAFF_ID/PASSWORD env.
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   launch,
   newPhonePage,
@@ -24,9 +26,27 @@ import {
   apiFetch,
   check,
   summary,
-  screenshot,
   go,
+  waitForDomStable,
 } from "./harness.mjs";
+
+const SHOT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "screenshots", "phase4");
+async function screenshot(page, name) {
+  mkdirSync(SHOT_DIR, { recursive: true });
+  await page.screenshot({ path: join(SHOT_DIR, name + ".png") });
+  console.log(`  screenshot: screenshots/phase4/${name}.png`);
+}
+const MONEY_RE = /₹|\b(price|prices|sale|sales|purchase|purchases|profit|amount|bill|rate|supplier|customer|balance)\b|to receive/i;
+const noMoney = (t) => !MONEY_RE.test(t);
+function moneyKeys(value, path = "", found = []) {
+  if (Array.isArray(value)) value.forEach((v, i) => moneyKeys(v, `${path}[${i}]`, found));
+  else if (value && typeof value === "object")
+    for (const [k, v] of Object.entries(value)) {
+      if (/price|rate|amount|profit|sale|purchase|bill|balance/i.test(k)) found.push(`${path}.${k}`);
+      moneyKeys(v, `${path}.${k}`, found);
+    }
+  return found;
+}
 
 const browser = await launch();
 const { page } = await newPhonePage(browser);
@@ -42,11 +62,16 @@ const body = async (p = page) =>
 
 /** Wait until body text contains `text` (data loads async from the API). */
 async function waitText(text, p = page) {
-  await p.waitForFunction(
-    (t) => document.body.innerText.includes(t),
-    text,
-    { timeout: 15000 }
-  );
+  try {
+    await p.waitForFunction(
+      (t) => document.body.innerText.includes(t),
+      text,
+      { timeout: 30000 }
+    );
+  } catch (e) {
+    const snippet = await p.evaluate(() => document.body.innerText.slice(0, 300).replace(/\n+/g, " | ")).catch(() => "?");
+    throw new Error(`waitText ${JSON.stringify(text)} timed out at ${p.url()}: ${snippet}`);
+  }
 }
 
 /** Party cards are links /party/<id> (nav link is exactly /party). */
@@ -88,75 +113,68 @@ try {
       `count=${cs.length} names=${cs.map((c) => c.name).join(",")}`
     );
     const byName = Object.fromEntries(cs.map((c) => [c.name, c.text]));
-    // [type, purchased, sold, entries]
+    // [stockInQty, stockOutQty, entries] — plain reference, no party type.
     const want = {
-      "4th setup": ["Customer", "₹0", "₹700", "2"],
-      Alto: ["Supplier", "₹3,780", "₹0", "1"],
-      Amanora: ["Customer", "₹0", "₹3,494", "1"],
-      Ecco: ["Supplier", "₹2,920", "₹0", "1"],
-      missing: ["Both", "₹0", "₹0", "0"],
+      "4th setup": ["0", "5", "2"],
+      Alto: ["22", "0", "1"],
+      Amanora: ["0", "6", "1"],
+      Ecco: ["11", "0", "1"],
+      missing: ["0", "0", "0"],
     };
-    for (const [n, [type, purchased, sold, entries]] of Object.entries(want)) {
+    for (const [n, [qtyIn, qtyOut, entries]] of Object.entries(want)) {
       const t = byName[n] || "";
       check(
-        `1c ${n}: ${type}, purchased ${purchased}, sold ${sold}, ${entries} entries`,
-        t.includes(type) &&
-          new RegExp(`PURCHASED\\s*\\n${purchased.replace("₹", "₹")}\\b`).test(t) &&
-          new RegExp(`SOLD\\s*\\n${sold}\\b`).test(t) &&
-          new RegExp(`ENTRIES\\s*\\n${entries}\\b`).test(t),
+        `1c ${n}: Stock In qty ${qtyIn}, Stock Out qty ${qtyOut}, ${entries} entries, no type/money`,
+        new RegExp(`STOCK IN QTY\\s*\\n${qtyIn}\\b`).test(t) &&
+          new RegExp(`STOCK OUT QTY\\s*\\n${qtyOut}\\b`).test(t) &&
+          new RegExp(`ENTRIES\\s*\\n${entries}\\b`).test(t) &&
+          noMoney(t),
         t.replace(/\n+/g, " | ").slice(0, 200) || "CARD MISSING"
       );
     }
+    check("1c2 party list page quantity-only (no money terms)", noMoney(text));
+    const boot0 = await apiFetch(page, "/api/bootstrap");
+    check("1c3 owner bootstrap parties plain {id,businessId,name,phone}, no money fields",
+      boot0.status === 200 && moneyKeys(boot0.body).length === 0 &&
+        (boot0.body?.parties ?? []).every((pt) =>
+          JSON.stringify(Object.keys(pt).sort()) === '["businessId","id","name","phone"]'),
+      moneyKeys(boot0.body).join(","));
     check(
       "1d owner sees party phone on card (Alto)",
       (byName["Alto"] || "").includes("9000000002"),
       (byName["Alto"] || "").replace(/\n+/g, " | ").slice(0, 160)
     );
-    await screenshot(page, "party-list");
+    await screenshot(page, "party");
   });
 
-  // 2. Search + chips + empty state
-  await section("2. Search + type chips", async () => {
+  // 2. Search + empty state (no Supplier/Customer type chips anymore)
+  await section("2. Search, no type chips", async () => {
     const search = page.getByPlaceholder(/Search by name or phone/);
     await search.fill("alto");
-    await page.waitForTimeout(450);
+    await waitForDomStable(page);
     let ns = await names();
     check("2a search 'alto' → 1 result (Alto)", ns.length === 1 && ns[0] === "Alto", `names=${ns.join(",")}`);
     await search.fill("9000000003");
-    await page.waitForTimeout(450);
+    await waitForDomStable(page);
     ns = await names();
     check("2b search by phone → Amanora", ns.length === 1 && ns[0] === "Amanora", `names=${ns.join(",")}`);
     await search.fill("");
-    await page.waitForTimeout(350);
-    await page.getByRole("button", { name: "Suppliers", exact: true }).click();
-    await page.waitForTimeout(450);
+    await waitForDomStable(page);
+    check("2c no Supplier/Customer/All type chips (party has no type)",
+      (await page.getByRole("button", { name: "Suppliers", exact: true }).count()) === 0 &&
+      (await page.getByRole("button", { name: "Customers", exact: true }).count()) === 0 &&
+      noMoney(await body()));
     ns = await names();
-    check(
-      "2c Suppliers chip = Alto, Ecco, missing(both)",
-      JSON.stringify([...ns].sort()) === JSON.stringify(["Alto", "Ecco", "missing"]),
-      `names=${ns.join(",")}`
-    );
-    await page.getByRole("button", { name: "Customers", exact: true }).click();
-    await page.waitForTimeout(450);
-    ns = await names();
-    check(
-      "2d Customers chip = 4th setup, Amanora, missing(both)",
-      JSON.stringify([...ns].sort()) === JSON.stringify(["4th setup", "Amanora", "missing"]),
-      `names=${ns.join(",")}`
-    );
-    await page.getByRole("button", { name: "All", exact: true }).click();
-    await page.waitForTimeout(450);
-    ns = await names();
-    check("2e All chip back to 5", ns.length === 5, `names=${ns.join(",")}`);
+    check("2e clearing search back to 5", ns.length === 5, `names=${ns.join(",")}`);
 
     await search.fill("zzzznope123");
-    await page.waitForTimeout(500);
+    await waitForDomStable(page);
     const text = await body();
     check("2f empty search message shown", /No matching parties/i.test(text));
     check("2g zero cards in empty state", (await cards()).length === 0);
     await screenshot(page, "party-empty-search");
     await search.fill("");
-    await page.waitForTimeout(400);
+    await waitForDomStable(page);
   });
 
   // 3. GD vs Glow party lists
@@ -170,9 +188,10 @@ try {
       cs.map((c) => `${c.name} ${c.href}`).join(",")
     );
     check(
-      "3b Glow Alto purchased ₹1,600 / sold ₹0",
-      /PURCHASED\s*\n₹1,600\b/.test(cs[0]?.text || "") &&
-        /SOLD\s*\n₹0\b/.test(cs[0]?.text || ""),
+      "3b Glow Alto Stock In qty 10 / Stock Out qty 0 / 1 entry",
+      /STOCK IN QTY\s*\n10\b/.test(cs[0]?.text || "") &&
+        /STOCK OUT QTY\s*\n0\b/.test(cs[0]?.text || "") &&
+        /ENTRIES\s*\n1\b/.test(cs[0]?.text || "") && noMoney(cs[0]?.text || ""),
       (cs[0]?.text || "").replace(/\n+/g, " | ")
     );
     check(
@@ -189,25 +208,33 @@ try {
   // 4. Add party (persisted via API)
   await section("4. Add Party Sharma Traders", async () => {
     await page.getByRole("button", { name: "Add Party" }).first().click();
-    await page.waitForTimeout(500);
+    await waitForDomStable(page);
     await page.getByPlaceholder("e.g. Alto").fill("Sharma Traders");
     await page.getByPlaceholder(/98765/).fill("9812345678");
-    await page.locator('button:text-is("Supplier")').click();
-    await page.waitForTimeout(250);
+    check("4a0 add-party form is name+phone only (no type/money)",
+      (await page.locator('button:text-is("Supplier")').count()) === 0 &&
+      (await page.locator('button:text-is("Customer")').count()) === 0 &&
+      noMoney(await body()));
+    await waitForDomStable(page);
     await screenshot(page, "party-add-form");
     await page.getByRole("button", { name: "Save Party" }).click();
+    // Wait for the sheet to close (= mutation resolved), not just the
+    // optimistic card, or the reload below can abort the in-flight POST.
+    await page.waitForFunction(
+      () => !document.querySelector('input[placeholder="e.g. Alto"]'),
+      null, { timeout: 30000 }
+    );
     await waitText("Sharma Traders");
-    await page.waitForTimeout(400);
+    await waitForDomStable(page);
     const cs = await cards();
     const sharma = cs.find((c) => c.name === "Sharma Traders");
     check("4a Sharma Traders appears in list", !!sharma, `names=${cs.map((c) => c.name).join(",")}`);
     check(
-      "4b Sharma card: phone + Supplier + ₹0/₹0",
+      "4b Sharma card: phone + qty 0/0, no type/money",
       !!sharma &&
         sharma.text.includes("9812345678") &&
-        sharma.text.includes("Supplier") &&
-        /PURCHASED\s*\n₹0\b/.test(sharma.text) &&
-        /SOLD\s*\n₹0\b/.test(sharma.text),
+        /STOCK IN QTY\s*\n0\b/.test(sharma.text) &&
+        /STOCK OUT QTY\s*\n0\b/.test(sharma.text) && noMoney(sharma.text),
       sharma ? sharma.text.replace(/\n+/g, " | ") : "missing"
     );
     check("4c list now 6 parties", cs.length === 6 && (await body()).includes("6 parties · GD"), `count=${cs.length}`);
@@ -218,8 +245,9 @@ try {
     const boot = await apiFetch(page, "/api/bootstrap");
     const inBoot = (boot.body?.parties || []).find((p) => p.name === "Sharma Traders");
     check(
-      "4e owner bootstrap has Sharma with phone+type",
-      boot.status === 200 && inBoot?.phone === "9812345678" && inBoot?.type === "supplier",
+      "4e owner bootstrap has Sharma plain reference (phone, no type key)",
+      boot.status === 200 && inBoot?.phone === "9812345678" && !("type" in (inBoot ?? {})) &&
+        moneyKeys(boot.body).length === 0,
       `status=${boot.status} party=${JSON.stringify(inBoot ?? null)}`
     );
   });
@@ -227,21 +255,22 @@ try {
   // 5. Party detail + entries
   await section("5. Alto detail + entries", async () => {
     await page.locator('a[href="/party/party-alto"]').click();
-    await waitText("TOTAL PURCHASE");
+    await page.waitForURL(/\/party\/party-alto$/, { timeout: 15000 });
+    await waitText("Delete Party");
     const text = await body();
     check("5a URL is /party/party-alto", page.url().endsWith("/party/party-alto"), page.url());
     check(
-      "5b summary TOTAL PURCHASE ₹3,780 / TOTAL SALE ₹0 / ENTRIES 1",
-      /TOTAL PURCHASE\s*\n₹3,780/.test(text) &&
-        /TOTAL SALE\s*\n₹0\b/.test(text) &&
-        /ENTRIES\s*\n1\b/.test(text),
+      "5b summary Stock In qty 22 / Stock Out qty 0 / Entries 1, no money",
+      /STOCK IN QTY\s*\n22\b/.test(text) &&
+        /STOCK OUT QTY\s*\n0\b/.test(text) &&
+        /ENTRIES\s*\n1\b/.test(text) && noMoney(text),
       text.replace(/\n+/g, " | ").slice(0, 300)
     );
     check(
-      "5c entries list contains Purchase · P6 ₹3,780",
-      text.includes("Purchase · P6") && text.includes("₹3,780")
+      "5c entries list contains Stock In · P6, 22 qty",
+      text.includes("Stock In") && text.includes("P6") && text.includes("22 qty")
     );
-    check("5d detail shows phone + Supplier pill", text.includes("9000000002") && text.includes("Supplier"));
+    check("5d detail shows phone, no type pill", text.includes("9000000002") && noMoney(text));
     await screenshot(page, "party-detail");
     await page.locator('a[href="/entry/entry-p6"]').click();
     await page.waitForFunction(
@@ -249,57 +278,55 @@ try {
       null,
       { timeout: 15000 }
     );
-    await waitText("Purchase · P6");
+    await waitText("Stock In · P6");
     const t2 = await body();
     check("5e tap P6 → entry detail opens", page.url().endsWith("/entry/entry-p6"), page.url());
     check(
-      "5f P6 detail: party Alto, total ₹3,780",
-      t2.includes("Alto") && t2.includes("₹3,780"),
+      "5f P6 detail: party Alto, Total qty 22, no money",
+      t2.includes("Alto") && /Total qty\s*\n?22/.test(t2) && noMoney(t2),
       t2.replace(/\n+/g, " | ").slice(0, 260)
     );
   });
 
-  // 6. Quick New Purchase / New Sale from party
-  await section("6. Quick New Purchase / New Sale from party", async () => {
+  // 6. Quick Stock In / Stock Out from party
+  await section("6. Quick Stock In / Stock Out from party", async () => {
     await go(page, "/party/party-alto");
-    await waitText("New Purchase");
-    await page.getByRole("link", { name: "New Purchase" }).click();
-    await waitText("New Purchase Entry");
+    await waitText("Stock In");
+    await page.getByRole("link", { name: "Stock In", exact: true }).click();
+    await waitText("Stock in number");
     let text = await body();
     check(
-      "6a New Purchase lands on purchase form for Alto",
+      "6a Stock In lands on store_in form for Alto",
       page.url().includes("/entry/new") &&
-        page.url().includes("type=purchase") &&
+        page.url().includes("type=store_in") &&
         page.url().includes("party=party-alto"),
       page.url()
     );
     check(
-      "6b Alto preselected (Alto chip + Clear party)",
-      (await page.locator('button:has-text("Alto")').count()) >= 1 &&
-        text.includes("Clear party"),
+      "6b Alto preselected (Alto + Clear party), quantity-only form",
+      text.includes("Alto") && text.includes("Clear party") && noMoney(text),
       text.replace(/\n+/g, " | ").slice(0, 240)
     );
-    await screenshot(page, "party-new-purchase");
+    await screenshot(page, "party-new-stock-in");
 
     await go(page, "/party/party-amanora");
-    await waitText("New Sale");
-    await page.getByRole("link", { name: "New Sale" }).click();
-    await waitText("New Sale / Bill");
+    await waitText("Stock Out");
+    await page.getByRole("link", { name: "Stock Out", exact: true }).click();
+    await waitText("Stock out number");
     text = await body();
     check(
-      "6c New Sale lands on sale form for Amanora",
+      "6c Stock Out lands on store_out form for Amanora",
       page.url().includes("/entry/new") &&
-        page.url().includes("type=sale") &&
+        page.url().includes("type=store_out") &&
         page.url().includes("party=party-amanora"),
       page.url()
     );
     check(
-      "6d Amanora preselected (Amanora chip + Clear party)",
-      (await page.locator('button:has-text("Amanora")').count()) >= 1 &&
-        text.includes("Clear party"),
+      "6d Amanora preselected (Amanora + Clear party), quantity-only form",
+      text.includes("Amanora") && text.includes("Clear party") && noMoney(text),
       text.replace(/\n+/g, " | ").slice(0, 240)
     );
-    await screenshot(page, "party-new-sale");
+    await screenshot(page, "party-new-stock-out");
   });
 
   // 7. Edit party
@@ -310,9 +337,10 @@ try {
     check("7a Sharma card found to edit", !!sharma, sharma?.href || "");
     if (!sharma) return;
     await page.locator(`a[href="${sharma.href}"]`).click();
-    await waitText("Sharma Traders");
+    await page.waitForURL(new RegExp(sharma.href.replace(/\//g, "\\/") + "$"), { timeout: 15000 });
+    await waitText("Delete Party");
     await page.getByRole("button", { name: "Edit", exact: true }).click();
-    await page.waitForTimeout(500);
+    await waitForDomStable(page);
     const nameInput = page.getByPlaceholder("e.g. Alto");
     check(
       "7b edit form prefilled 'Sharma Traders' + phone",
@@ -321,9 +349,14 @@ try {
       await nameInput.inputValue()
     );
     await nameInput.fill("Sharma Traders 2");
-    await page.locator('button:text-is("Both")').click();
-    await page.waitForTimeout(250);
+    check("7b2 edit form name+phone only (no type selector)",
+      (await page.locator('button:text-is("Both")').count()) === 0 && noMoney(await body()));
+    await waitForDomStable(page);
     await page.getByRole("button", { name: "Save Changes" }).click();
+    await page.waitForFunction(
+      () => !document.querySelector('input[placeholder="e.g. Alto"]'),
+      null, { timeout: 30000 }
+    );
     await waitText("Sharma Traders 2");
     await go(page, "/party");
     await waitText("Sharma Traders 2");
@@ -331,8 +364,8 @@ try {
     const renamed = cs.find((c) => c.name === "Sharma Traders 2");
     check("7c list shows 'Sharma Traders 2' after reload", !!renamed, `names=${cs.map((c) => c.name).join(",")}`);
     check(
-      "7d renamed card type = Both, old name gone",
-      !!renamed && renamed.text.includes("Both") && !cs.some((c) => c.name === "Sharma Traders"),
+      "7d renamed card qty 0/0 no type/money, old name gone",
+      !!renamed && noMoney(renamed.text) && !cs.some((c) => c.name === "Sharma Traders"),
       renamed ? renamed.text.replace(/\n+/g, " | ") : "missing"
     );
     await screenshot(page, "party-edited");
@@ -346,6 +379,7 @@ try {
       const card = (await cards()).find((c) => c.name === name);
       if (!card) return false;
       await page.locator(`a[href="${card.href}"]`).click();
+      await page.waitForURL(new RegExp(card.href.replace(/\//g, "\\/") + "$"), { timeout: 15000 });
       await waitText("Delete Party");
       await page.getByRole("button", { name: "Delete Party" }).click();
       await waitText(`Delete ${name}?`);
@@ -356,7 +390,7 @@ try {
         null,
         { timeout: 15000 }
       );
-      await page.waitForTimeout(500);
+      await waitForDomStable(page);
       return true;
     }
     check("8a delete flow ran for Sharma Traders 2", await deletePartyByName("Sharma Traders 2"));
@@ -373,11 +407,12 @@ try {
 
     // P7 entry must survive without the party name, total kept.
     await go(page, "/entry/entry-p7");
-    await waitText("Purchase · P7");
+    await waitText("Stock In · P7");
     const t = await body();
     check(
-      "8e P7 detail opens after Ecco deleted, no Ecco, total ₹2,920",
-      page.url().endsWith("/entry/entry-p7") && !t.includes("Ecco") && t.includes("₹2,920"),
+      "8e P7 detail opens after Ecco deleted, no Ecco, Total qty 11, no money",
+      page.url().endsWith("/entry/entry-p7") && !t.includes("Ecco") &&
+        /Total qty\s*\n?11/.test(t) && noMoney(t),
       t.replace(/\n+/g, " | ").slice(0, 300)
     );
     await screenshot(page, "party-p7-after-ecco-delete");
@@ -403,8 +438,8 @@ try {
       check("9a owner-only message for staff", /Parties are managed by the owner\./.test(text), text.replace(/\n+/g, " | ").slice(0, 220));
       check("9b no party cards for staff", cs.length === 0, `count=${cs.length}`);
       check(
-        "9c no party names/money/phones leaked in staff Party tab",
-        !/Alto|Amanora|Ecco|4th setup|Sharma|₹|900000000|9812345678/.test(text),
+        "9c no party names/phones/money terms leaked in staff Party tab",
+        !/Alto|Amanora|Ecco|4th setup|Sharma|900000000|9812345678/.test(text) && noMoney(text),
         text.replace(/\n+/g, " | ").slice(0, 220)
       );
       await screenshot(staff, "party-staff");
@@ -415,14 +450,14 @@ try {
       const detailText = await body(staff);
       check(
         "9d staff direct /party/party-alto blocked, no leak",
-        /managed by the owner/i.test(detailText) && !/Alto|₹|900000000/.test(detailText),
+        /managed by the owner/i.test(detailText) && !/Alto|900000000/.test(detailText) && noMoney(detailText),
         detailText.replace(/\n+/g, " | ").slice(0, 220)
       );
 
       // Permission attacks: party mutations must 403 for staff.
       const post = await apiFetch(staff, "/api/parties", {
         method: "POST",
-        body: { businessId: "biz-gd", name: "Staff Hack Party", phone: "9000000099", type: "supplier" },
+        body: { businessId: "biz-gd", name: "Staff Hack Party", phone: "9000000099" },
       });
       check("9e staff POST /api/parties → 403", post.status === 403, `got ${post.status} ${JSON.stringify(post.body).slice(0, 120)}`);
       const patch = await apiFetch(staff, "/api/parties/party-alto", {
@@ -451,9 +486,10 @@ try {
         `keys=${JSON.stringify(parties.map((p) => Object.keys(p)))}`
       );
       check(
-        "9j staff bootstrap leaks no party phone/money fields",
+        "9j staff bootstrap leaks no party phone/type/money fields",
         !JSON.stringify(parties).includes("900000000") &&
-          parties.every((p) => !("phone" in p) && !("type" in p)),
+          parties.every((p) => !("phone" in p) && !("type" in p)) &&
+          moneyKeys(boot.body).length === 0,
         JSON.stringify(parties).slice(0, 200)
       );
     } finally {

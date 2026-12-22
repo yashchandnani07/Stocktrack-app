@@ -1,19 +1,42 @@
-// StockTrack Phase 2 tester: Staff & Settings (/settings) + staff API guards.
+// StockTrack Phase 4 tester: Staff & Settings (/settings) + staff API guards.
+// Role name is "Stock Operator"; quantity-only UI/payloads (no money).
 // DB-backed app, real login, phone viewport 390x844 via shared harness.
 // Run per README "Tests": seed stocktrack_test_staff_settings, start server
 // against it, then: STOCKTRACK_URL=http://localhost:3606 node tests/test-staff-settings.mjs
-// Screenshots: screenshots/phase2/settings-*.png
+// Screenshots: screenshots/phase4/settings-*.png
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   launch, newPhonePage, loginAs, logout, apiFetch, go,
-  check, summary, screenshot,
+  check, summary, waitForDomStable,
 } from "./harness.mjs";
+
+const SHOT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "screenshots", "phase4");
+async function screenshot(page, name) {
+  mkdirSync(SHOT_DIR, { recursive: true });
+  await page.screenshot({ path: join(SHOT_DIR, name + ".png") });
+  console.log(`  screenshot: screenshots/phase4/${name}.png`);
+}
+const MONEY_RE = /₹|\b(price|prices|sale|sales|purchase|purchases|profit|amount|bill|rate|supplier|customer|balance)\b|to receive/i;
+const noMoney = (t) => !MONEY_RE.test(t);
+function moneyKeys(value, path = "", found = []) {
+  if (Array.isArray(value)) value.forEach((v, i) => moneyKeys(v, `${path}[${i}]`, found));
+  else if (value && typeof value === "object")
+    for (const [k, v] of Object.entries(value)) {
+      if (/price|rate|amount|profit|sale|purchase|bill|balance/i.test(k)) found.push(`${path}.${k}`);
+      moneyKeys(v, `${path}.${k}`, found);
+    }
+  return found;
+}
 
 const browser = await launch();
 const { page } = await newPhonePage(browser);
 const pageErrors = [];
 page.on("pageerror", (err) => pageErrors.push(err.message));
 
-const wait = (ms = 500) => page.waitForTimeout(ms);
+// Condition settle instead of fixed sleeps (harness waitForDomStable).
+const wait = () => waitForDomStable(page);
 const bodyText = async () =>
   (await page.locator("body").innerText()).replace(/ /g, " ");
 const has = async (s) => (await bodyText()).includes(s);
@@ -99,7 +122,11 @@ async function saveSheet(notice) {
       { timeout: 20000 }
     );
     await waitText(notice, 20000);
-  } else await wait(800);
+  } else {
+    // Deliberate fixed wait: no notice to poll for; give the mutation
+    // round trip a window to land before the caller snapshots.
+    await page.waitForTimeout(800);
+  }
 }
 async function step(name, fn) {
   console.log(`\n=== ${name} ===`);
@@ -132,20 +159,20 @@ try {
     console.log("  layout:", JSON.stringify(layout));
     const iOwnerH = idxOf(layout, (x) => x.startsWith("H3:Owner"));
     const iOwnerRow = idxOf(layout, (x) => x.startsWith("ROW:") && x.includes("9000000010"));
-    const iOpH = idxOf(layout, (x) => x.startsWith("H3:Sales Purchase Operator"));
+    const iOpH = idxOf(layout, (x) => x.startsWith("H3:Stock Operator"));
     const iPrashant = idxOf(layout, (x) => x.startsWith("ROW:") && x.includes("9000000011"));
     const iNoRoleH = idxOf(layout, (x) => x.startsWith("H3:No Role Assigned"));
     const iUttara = idxOf(layout, (x) => x.startsWith("ROW:") && x.includes("9000000012"));
-    check("1c groups in order Owner / Operator / No Role",
+    check("1c groups in order Owner / Stock Operator / No Role",
       iOwnerH > -1 && iOwnerH < iOpH && iOpH < iNoRoleH,
       `idx ${iOwnerH}/${iOpH}/${iNoRoleH}`);
     check("1c group counts shown (1 each)",
       /^H3:Owner\s*1$/.test(layout[iOwnerH]) &&
-      /^H3:Sales Purchase Operator\s*1$/.test(layout[iOpH]) &&
+      /^H3:Stock Operator\s*1$/.test(layout[iOpH]) &&
       /^H3:No Role Assigned\s*1$/.test(layout[iNoRoleH]),
       [layout[iOwnerH], layout[iOpH], layout[iNoRoleH]].join(" | "));
     check("1c Owner row under Owner group", iOwnerRow > iOwnerH && iOwnerRow < iOpH);
-    check("1c prashant under Operator with GD chip",
+    check("1c prashant under Stock Operator with GD chip",
       iPrashant > iOpH && iPrashant < iNoRoleH &&
       (layout[iPrashant] || "").includes("GD warehouse"), layout[iPrashant] || "missing");
     check("1c uttara under No Role Assigned", iUttara > iNoRoleH, layout[iUttara] || "missing");
@@ -165,14 +192,16 @@ try {
       t.includes("Businesses") && t.includes("staff assigned") && t.includes("Current"));
     check("1g account card + Log out", t.includes("Account") &&
       t.includes("Logged in as") && btns.includes("Log out"));
+    check("1g2 owner settings quantity-only (no money terms, Stock Operator named)",
+      noMoney(t) && t.includes("Stock Operator"));
 
     const boot = await apiFetch(page, "/api/bootstrap");
-    check("1h owner bootstrap: 3 staff, canManageStaff, all entry types",
+    check("1h owner bootstrap: 3 staff, user owner, no permissions key, no money fields",
       boot.status === 200 && boot.body.staff.length === 3 &&
-      boot.body.permissions.isOwner === true &&
-      boot.body.permissions.canManageStaff === true &&
-      boot.body.permissions.allowedEntryTypes.length === 4,
-      `status=${boot.status} staff=${boot.body?.staff?.length}`);
+      boot.body.user?.role === "owner" && !("permissions" in boot.body) &&
+      moneyKeys(boot.body).length === 0 &&
+      Object.keys(boot.body.counters ?? {}).every((k) => /:(store_in|store_out)$/.test(k)),
+      `status=${boot.status} staff=${boot.body?.staff?.length} money=${moneyKeys(boot.body).join(",")}`);
 
     await page.evaluate(() => window.scrollTo(0, 0));
     await wait(300);
@@ -223,16 +252,17 @@ try {
     check("4a Manage rohit sheet open", await has("Manage rohit"));
     const selects = page.locator("select");
     check("4a role+warehouse selects present", (await selects.count()) === 2);
-    check("4a operator pre-selected from Add Role",
-      (await selects.nth(0).inputValue()) === "operator");
+    check("4a Stock Operator pre-selected from Add Role",
+      (await selects.nth(0).inputValue()) === "operator" &&
+      (await bodyText()).includes("Stock Operator") && noMoney(await bodyText()));
     await selects.nth(1).selectOption("biz-glow");
     await saveSheet("rohit saved");
     check("4b rohit saved notice", await has("rohit saved"));
     let layout = await staffLayout();
-    const iOpH = idxOf(layout, (x) => x.startsWith("H3:Sales Purchase Operator"));
+    const iOpH = idxOf(layout, (x) => x.startsWith("H3:Stock Operator"));
     const iNoRoleH = idxOf(layout, (x) => x.startsWith("H3:No Role Assigned"));
     const iRohit = idxOf(layout, (x) => x.startsWith("ROW:") && x.includes("9000000099"));
-    check("4b rohit moved to Operator with Glow chip",
+    check("4b rohit moved to Stock Operator with Glow chip",
       iRohit > iOpH && iRohit < iNoRoleH &&
       (layout[iRohit] || "").includes("Glow warehouse"), layout[iRohit] || "missing");
 
@@ -244,7 +274,7 @@ try {
     await s2.nth(1).selectOption("");
     await saveSheet();
     const tErr = await bodyText();
-    check("4d operator without warehouse blocked with error, sheet stays open",
+    check("4d Stock Operator without warehouse blocked with error, sheet stays open",
       tErr.includes("Choose a warehouse") && tErr.includes("Manage uttara"));
     await screenshot(page, "settings-warehouse-required");
     await page.locator("select").nth(1).selectOption("biz-gd");
@@ -253,7 +283,7 @@ try {
     layout = await staffLayout();
     const iUttara = idxOf(layout, (x) => x.startsWith("ROW:") && x.includes("9000000012"));
     const iNoRole2 = idxOf(layout, (x) => x.startsWith("H3:No Role Assigned"));
-    check("4e uttara operator GD, No Role group empty",
+    check("4e uttara Stock Operator GD, No Role group empty",
       iUttara > -1 && iUttara < iNoRole2 &&
       (layout[iUttara] || "").includes("GD warehouse") &&
       /^H3:No Role Assigned\s*0$/.test(layout[iNoRole2]) &&
@@ -278,7 +308,7 @@ try {
   /* ------------------------------------------------ 6. Remove role, delete staff */
   await step("6. Remove role then delete staff (rohit)", async () => {
     await openManage("rohit");
-    check("6a Manage rohit sheet, operator+Glow preselected",
+    check("6a Manage rohit sheet, Stock Operator+Glow preselected",
       (await has("Manage rohit")) &&
       (await page.locator("select").nth(0).inputValue()) === "operator" &&
       (await page.locator("select").nth(1).inputValue()) === "biz-glow");
@@ -362,9 +392,9 @@ try {
     await waitText("Assigned warehouse");
     const t = await bodyText();
     const btns = await buttonTexts();
-    check("8b staff profile: prashant, operator, GD warehouse (phone omitted for staff)",
+    check("8b staff profile: prashant, Stock Operator, GD warehouse (phone omitted for staff)",
       t.includes("prashant") && t.includes("No phone number") &&
-      t.includes("Sales Purchase Operator") && t.includes("Assigned warehouse") &&
+      t.includes("Stock Operator") && t.includes("Assigned warehouse") &&
       /\bGD\b/.test(t));
     check("8c what-you-can-do lists",
       t.includes("What you can do") && t.includes("You can") && t.includes("You cannot") &&
@@ -383,16 +413,16 @@ try {
       !t.includes("Businesses") && !btns.some((b) => /reset/i.test(b)));
     check("8f account card + Log out only",
       t.includes("Account") && t.includes("Logged in as") && btns.includes("Log out"));
-    check("8g no money on staff settings", !t.includes("₹"));
+    check("8g no money terms on staff settings", noMoney(t));
     const boot = await apiFetch(page, "/api/bootstrap");
-    check("8h staff bootstrap: only self, no manage, store_in/out in GD",
+    check("8h staff bootstrap: only self (Stock Operator, GD), no permissions/money",
       boot.status === 200 && boot.body.staff.length === 1 &&
       boot.body.staff[0].id === "staff-prashant" &&
-      boot.body.permissions.isOwner === false &&
-      boot.body.permissions.canManageStaff === false &&
-      JSON.stringify(boot.body.permissions.allowedEntryTypes) ===
-        JSON.stringify(["store_in", "store_out"]) &&
-      boot.body.permissions.assignedBusinessId === "biz-gd",
+      boot.body.staff[0].role === "operator" &&
+      boot.body.staff[0].businessId === "biz-gd" &&
+      boot.body.user?.role === "staff" && !("permissions" in boot.body) &&
+      moneyKeys(boot.body).length === 0 &&
+      Object.keys(boot.body.counters ?? {}).every((k) => /^biz-gd:(store_in|store_out)$/.test(k)),
       `status=${boot.status} staff=${boot.body?.staff?.length}`);
     await page.evaluate(() => window.scrollTo(0, 0));
     await wait(300);
@@ -450,17 +480,19 @@ try {
       !t.includes("Staff Setting") && !btns.includes("Add Staff") &&
       !t.includes("View as") && !t.includes("Reset demo data"));
     const sboot = await apiFetch(page, "/api/bootstrap");
-    check("10e bootstrap permissions: no entry types, no warehouse",
+    check("10e no-role bootstrap: self role null, no warehouse, no permissions/money",
       sboot.status === 200 &&
-      JSON.stringify(sboot.body.permissions.allowedEntryTypes) === "[]" &&
-      sboot.body.permissions.assignedBusinessId === null &&
-      sboot.body.permissions.canManageStaff === false,
-      `status=${sboot.status} types=${JSON.stringify(sboot.body?.permissions?.allowedEntryTypes)}`);
+      sboot.body.staff.length === 1 &&
+      sboot.body.staff[0].role === null &&
+      sboot.body.staff[0].businessId === null &&
+      !("permissions" in sboot.body) && moneyKeys(sboot.body).length === 0 &&
+      Object.keys(sboot.body.counters ?? {}).length === 0,
+      `status=${sboot.status} counters=${JSON.stringify(Object.keys(sboot.body?.counters ?? {}))}`);
     const entry = await apiFetch(page, "/api/entries", {
       method: "POST",
       body: {
         businessId: "biz-gd", type: "store_in", partyId: null,
-        lines: [{ itemId: "item-dnsh-teddy", qty: 1, rate: 0 }],
+        lines: [{ itemId: "item-dnsh-teddy", qty: 1 }],
       },
     });
     check("10f no-role staff store_in POST 403", entry.status === 403,
@@ -469,7 +501,7 @@ try {
       method: "POST",
       body: {
         businessId: "biz-gd", type: "store_out", partyId: null,
-        lines: [{ itemId: "item-dnsh-teddy", qty: 1, rate: 0 }],
+        lines: [{ itemId: "item-dnsh-teddy", qty: 1 }],
       },
     });
     check("10g no-role staff store_out POST 403", entryOut.status === 403,
@@ -480,7 +512,7 @@ try {
   });
 
   /* ------------------------------------------------ 11. Restore + final state */
-  await step("11. Restore prashant operator GD, final logout", async () => {
+  await step("11. Restore prashant Stock Operator GD, final logout", async () => {
     await logout(page);
     await loginAs(page, "owner");
     await go(page, "/settings");
@@ -490,7 +522,7 @@ try {
     await saveSheet("prashant saved");
     check("11b prashant restored notice", await has("prashant saved"));
     const layout = await staffLayout();
-    check("11c final groups: prashant+uttara operators GD, No Role empty",
+    check("11c final groups: prashant+uttara Stock Operators GD, No Role empty",
       rowOf(layout, "9000000011").includes("GD warehouse") &&
       rowOf(layout, "9000000012").includes("GD warehouse") &&
       layout.some((x) => /^H3:No Role Assigned\s*0$/.test(x)));

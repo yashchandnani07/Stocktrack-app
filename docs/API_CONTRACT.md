@@ -1,4 +1,9 @@
-# StockTrack Phase 2 — API contract (locked by coordinator)
+# StockTrack — API contract
+
+**Pure inventory (Phase 4): quantities only.** The only entry types are
+`store_in` (Stock In) and `store_out` (Stock Out). No payload — for either
+role — carries price, rate or amount fields, and parties are a plain
+name/phone reference with no type or balance.
 
 All JSON is camelCase, mirroring `src/lib/types.ts`. Errors: HTTP status +
 `{ "error": "human message" }`. Success mutations: `{ "ok": true, ... }`.
@@ -6,7 +11,9 @@ NEVER print/log/commit credential values. DB creds only from `.env.local`.
 
 ## Auth
 - `POST /api/auth/login` {id, password} → sets httpOnly cookie `st_session`
-  (random token; only its SHA-256 hash stored in `sessions` table; 30-day expiry).
+  (random token; only its SHA-256 hash stored in `sessions` table; 30-day expiry)
+  and returns `{ok, user, bootstrap}` — the full bootstrap payload in the same
+  response, so login is one client round trip (no /me + bootstrap chain).
   Wrong id/password → 401 `{error:"Incorrect id or password."}` (same either way).
   Rate limit: 10 failed attempts per login id per 10 minutes (`login_attempts`
   table) → 429 with a calm wait message; successful login clears attempts.
@@ -19,19 +26,22 @@ NEVER print/log/commit credential values. DB creds only from `.env.local`.
 `GET /api/bootstrap` → role-filtered full state:
 ```
 { businesses, categories, items, parties, staff, entries, counters,
-  currentBusinessId, session:{role, staffId, authId}, permissions }
+  currentBusinessId, session:{role, staffId, authId},
+  user:{id, role, staffId, displayName} }
 ```
 - Owner: everything, all businesses. Items include `availableStock`, `totalIn`,
   `totalOut` computed server-side, plus `lowStockThreshold` (number or null;
   low = 0 < availableStock <= threshold, out = availableStock <= 0).
-  Entries include lines with rates.
-- Staff: only assigned business; items WITHOUT prices/stock/threshold fields (id, businessId,
+  Entry lines are `{itemId, qty}`.
+- Staff: only assigned business; items WITHOUT stock/threshold fields (id, businessId,
   categoryId, name, barcode, unit only); categories of that business (no counts
   needed client-side); parties id+name only; staff list = only self (id,name,role,
-  businessId); entries = own only (addedBy = their name), lines qty only (rate: 0
-  or omitted — frontend must not render money for staff); counters only for
-  store_in/store_out of assigned business.
-- `permissions` object same shape the UI already uses (see CONTRACT.md).
+  businessId); entries = own only (addedBy = their name), lines `{itemId, qty}`;
+  counters only for store_in/store_out of assigned business.
+- No `permissions` object (Phase 4 speed): the client derives it from
+  session + staff row; server-side enforcement is unchanged. Owner items
+  also omit `createdAt`. All API responses carry
+  `Cache-Control: private, no-store`.
 
 ## Mutations (all server-side permission-checked; staff violations → 403)
 - Categories: `POST /api/categories` {businessId,name} · `PATCH /api/categories/[id]` {name} · `DELETE /api/categories/[id]` (owner only)
@@ -54,34 +64,41 @@ NEVER print/log/commit credential values. DB creds only from `.env.local`.
   as `stockKept`). One transaction, all-or-nothing. Response:
   `{ok, created, updated, skipped, stockKept, categoriesCreated,
   categoryNames, issues: [{rowNumber, reason}]}`.
+  Sample file: `GET /sample-items.csv`.
 - Parties: `POST /api/parties` · `PATCH /api/parties/[id]` · `DELETE /api/parties/[id]` (owner only)
 - Staff: `POST /api/staff` {name,phone} · `PATCH /api/staff/[id]` {name?,phone?,role?,businessId?} · `DELETE /api/staff/[id]` (owner only; cannot delete owner row / self)
-- Entries: `POST /api/entries` {businessId,type,partyId,lines:[{itemId,qty,rate}],date?,note?,number?,clientId?}
-  - Offline write-queue (Phase 3 Option A): `clientId` is a client-generated
-    UUID stored in `entries.client_id` (unique partial index). Re-submitting
-    the same `clientId` as the same login → 200 `{duplicate:true}` with the
-    existing entry, stock counted once; another login's `clientId` → 409
-    `code:"duplicate"` with no entry data. Server assigns the entry number
-    at sync; device-recorded `date` is kept (absurd future dates clamped).
-    Oversell → 409 `code:"oversell"`; owner `details:{itemId,available,requested}`,
-    staff `details:{itemId}` only (no quantities). Warehouse violation →
-    403 `code:"forbidden"`. Client queues only store_in/store_out offline
-    (IndexedDB outbox per login), syncs FIFO on launch/online/visibility/
-    manual tap + Background Sync (Chromium); 409/403/400 → needs-attention
-    on device, network/5xx → backoff retry. Service worker `public/sw.js`
-    caches the app shell (versioned), never API responses; bootstrap is
-    cached per login in IndexedDB (already permission-filtered).
-  · `PATCH /api/entries/[id]` (owner only) · `DELETE /api/entries/[id]` (owner only)
+- Entries: `POST /api/entries` {businessId,type,partyId,lines:[{itemId,qty}],date?,note?,number?,clientId?}
+  · `PATCH /api/entries/[id]` (owner only; full line set — added lines are
+  accepted and stock/oversell checks cover them) · `DELETE /api/entries/[id]`
+  (owner only). Any other `type` value → 400.
   - Staff may POST only type store_in/store_out, businessId = assigned, partyId null
-    or existing party of that business, rate ignored (server sets from item price:
-    store_in→purchasePrice, store_out→salePrice). addedBy forced to staff name.
+    or existing party of that business. addedBy forced to staff name.
+    Staff PATCH/DELETE → 403.
   - Owner addedBy forced to "Owner". Client-sent addedBy always ignored.
   - Transactional: counter increment + entry + lines + oversell/negative-stock
     check in ONE transaction (advisory xact lock per business). Oversell → 409
-    with staff-safe message (no available qty leaked to staff; owner may see qty).
+    `{error, code:"oversell", details}` with staff-safe message (no available
+    qty leaked to staff, in message or details; owner may see qty).
+    Staff wrong-warehouse → 403 `code:"forbidden"`.
+  - Offline idempotency: optional `clientId` (client UUID, <=128 chars) is
+    stored on the entry (`entries.client_id`, partial unique index).
+    Re-submitting the same clientId from the same login returns the existing
+    entry with 200 + `duplicate:true` (stock counted once); another login's
+    clientId → 409 `code:"duplicate"`, no data leaked. Device-recorded dates
+    more than 24h in the future are clamped to now.
   - Manual number override: validate uniqueness (business,type,number) → 409 on dup.
   - Edit/delete (owner): recompute stock effect; block if result drives any item negative → 409.
 - No reset-demo endpoint in production. Test reset = seed script only.
+
+## Pure-inventory migration (in schema.sql, idempotent)
+Applying `schema.sql` to a pre-Phase-4 database converts it in place:
+legacy purchase entries → `store_in`, legacy sale entries → `store_out`
+(quantities, lines and human numbers preserved; a number that would clash
+with an existing Stock In/Out number gets an `-old-<id>` suffix), item
+price columns, entry-line rate and party type are dropped, legacy entry
+counters are deleted, and the entry-type check allows only
+store_in/store_out. Re-running is a no-op. Fresh databases are created
+directly in the pure-inventory shape.
 
 ## DB additions to schema.sql
 - `users(id text PK, password_hash text, role text check owner/staff, staff_id text refs staff, display_name text)`
@@ -91,8 +108,8 @@ NEVER print/log/commit credential values. DB creds only from `.env.local`.
 - Keep existing tables/view. schema.sql must be idempotent (`if not exists`).
 
 ## Seed (scripts/seed.mjs, idempotent, `--reset` truncates first)
-Replicates src/lib/seed.ts exactly (ids, counters, entries, dates relative to
-seed day). Users: owner login + staff login, passwords read from env
+Demo data: same ids, counters and quantities as before, Stock In/Stock Out
+entries only, no prices (dates relative to seed day). Users: owner login + staff login, passwords read from env
 `SEED_OWNER_PASSWORD` / `SEED_STAFF_PASSWORD` at seed time only (builder reads
 current demo values from src/lib/credentials.ts, passes via env, never commits
 or prints them; then credentials.ts is deleted).
@@ -102,9 +119,22 @@ dedicated test schema — builder documents chosen approach in README.
 
 ## Frontend
 - Store keeps same `useStore()` shape/actions/selectors; persistence = API.
-  Actions become async; UI surfaces errors as before. Optimistic update optional;
-  correctness first: await API, then refetch bootstrap (or merge response).
+  Phase 4 speed: load paints a per-user localStorage snapshot instantly and
+  revalidates with one bootstrap call (stale-while-revalidate; 24h max age;
+  cleared on logout/401/different user). Mutations patch state optimistically
+  and reconcile with the returned entity — no bootstrap refetch; exact
+  rollback on failure, background resync on 409. Entry create also returns
+  `counters` for exact next-number patching.
+- Offline write-queue (Phase 3): Stock In/Out entries created offline (or
+  dropped mid-save) queue in IndexedDB (`stocktrack-offline`, outbox store,
+  namespaced per login, pure-inventory payloads only) and sync FIFO on
+  launch/online/foreground/Background Sync with their clientId; 409/403/400
+  parks the record as needs-attention (edit qty / discard in Entries).
+  The service worker (public/sw.js) precaches the app shell routes +
+  static assets, never caches /api/*, and flushes the outbox on Background
+  Sync for the signed-in user only. The last permission-filtered bootstrap
+  is also cached in IndexedDB for offline opening. Dark Finora UI tokens
+  (#0A0A0C bg, #16161A cards, Fraunces + Inter, white pill buttons).
 - Remove View-as switcher entirely (production correctness). Settings shows
   logged-in user + Log out. Business switcher owner-only (staff locked).
 - Loading state on first bootstrap; error state with Retry if API unreachable.
-  Login screen visually unchanged. No UI redesign.
