@@ -28,7 +28,13 @@ export function fail(
   throw new HttpError(status, message, code, details);
 }
 
-/** Wrap a route handler: HttpError -> {error} with its status; anything else -> 500. */
+/**
+ * Wrap a route handler: HttpError -> {error} with its status; anything
+ * else -> 500. Every API response is authenticated, per-user data (or an
+ * error about it), so all of them carry `private, no-store` — never
+ * `public`, and no shared/browser HTTP cache may keep them. The client
+ * store's own snapshot cache is the only data cache.
+ */
 export function handle(
   fn: (req: Request, ctx: { params: Promise<Record<string, string>> }) => Promise<NextResponse>
 ) {
@@ -36,11 +42,12 @@ export function handle(
     req: Request,
     ctx: { params: Promise<Record<string, string>> }
   ): Promise<NextResponse> => {
+    let res: NextResponse;
     try {
-      return await fn(req, ctx);
+      res = await fn(req, ctx);
     } catch (err) {
       if (err instanceof HttpError) {
-        return NextResponse.json(
+        res = NextResponse.json(
           {
             error: err.message,
             ...(err.code ? { code: err.code } : {}),
@@ -48,21 +55,31 @@ export function handle(
           },
           { status: err.status }
         );
+      } else {
+        // Postgres unique/FK violations that slipped past explicit checks
+        // (e.g. a referenced row deleted concurrently) are conflicts.
+        const code = (err as { code?: string })?.code;
+        if (code === "23505") {
+          res = NextResponse.json(
+            { error: "That already exists." },
+            { status: 409 }
+          );
+        } else if (code === "23503") {
+          res = NextResponse.json(
+            { error: "Something this refers to no longer exists. Please refresh and try again." },
+            { status: 409 }
+          );
+        } else {
+          console.error("API error:", err instanceof Error ? err.message : err);
+          res = NextResponse.json(
+            { error: "Something went wrong. Please try again." },
+            { status: 500 }
+          );
+        }
       }
-      // Postgres unique-violation etc. that slipped past explicit checks.
-      const code = (err as { code?: string })?.code;
-      if (code === "23505") {
-        return NextResponse.json(
-          { error: "That already exists." },
-          { status: 409 }
-        );
-      }
-      console.error("API error:", err instanceof Error ? err.message : err);
-      return NextResponse.json(
-        { error: "Something went wrong. Please try again." },
-        { status: 500 }
-      );
     }
+    res.headers.set("Cache-Control", "private, no-store");
+    return res;
   };
 }
 

@@ -5,7 +5,9 @@ import {
   sessionCookieOptions,
   SESSION_COOKIE,
   verifyPassword,
+  type AuthUser,
 } from "@/lib/server/auth";
+import { buildBootstrap } from "@/lib/server/bootstrap";
 import { fail, handle, readBody } from "@/lib/server/http";
 
 export const runtime = "nodejs";
@@ -23,61 +25,93 @@ const DUMMY_HASH =
 const MAX_FAILED_ATTEMPTS = 10;
 const WINDOW_MINUTES = 10;
 
+interface LoginRow {
+  id: string | null;
+  password_hash: string | null;
+  role: "owner" | "staff" | null;
+  staff_id: string | null;
+  display_name: string | null;
+  staff_name: string | null;
+  staff_role: "owner" | "operator" | null;
+  staff_business_id: string | null;
+  recent_failures: string;
+}
+
 export const POST = handle(async (req) => {
   const body = await readBody(req);
   const id = typeof body.id === "string" ? body.id.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";
   if (!id || !password) fail(401, "Incorrect id or password.");
 
-  const recent = await query<{ n: string }>(
-    `select count(*)::text as n from login_attempts
-      where login_id = $1
-        and attempted_at > now() - ($2 || ' minutes')::interval`,
+  // ONE hop: user row (with linked staff fields, so the response can
+  // carry a full bootstrap) + recent failure count for the rate limit.
+  const rows = await query<LoginRow>(
+    `select u.id, u.password_hash, u.role, u.staff_id, u.display_name,
+            s.name as staff_name, s.role as staff_role,
+            s.business_id as staff_business_id,
+            (select count(*) from login_attempts la
+              where la.login_id = $1
+                and la.attempted_at > now() - ($2 || ' minutes')::interval
+            )::text as recent_failures
+       from (select $1::text as login_id) probe
+       left join users u on u.id = probe.login_id
+       left join staff s on s.id = u.staff_id`,
     [id, String(WINDOW_MINUTES)]
   );
-  if (Number(recent[0]?.n ?? 0) >= MAX_FAILED_ATTEMPTS) {
+  const row = rows[0];
+  if (Number(row?.recent_failures ?? 0) >= MAX_FAILED_ATTEMPTS) {
     fail(
       429,
       "Too many incorrect attempts. Please wait a few minutes and try again."
     );
   }
 
-  const rows = await query<{
-    id: string;
-    password_hash: string;
-    role: "owner" | "staff";
-    staff_id: string | null;
-    display_name: string;
-  }>(
-    "select id, password_hash, role, staff_id, display_name from users where id = $1",
-    [id]
-  );
-  const user = rows[0];
-  const ok = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
-  if (!user || !ok) {
-    // Record the failure; prune this id's rows outside the window.
+  const ok = await verifyPassword(password, row?.password_hash ?? DUMMY_HASH);
+  if (!row?.id || !ok) {
+    // Record the failure and prune this id's old rows in one statement.
     await query(
-      `delete from login_attempts
-        where login_id = $1
-          and attempted_at <= now() - ($2 || ' minutes')::interval`,
+      `with pruned as (
+         delete from login_attempts
+          where login_id = $1
+            and attempted_at <= now() - ($2 || ' minutes')::interval
+         returning 1
+       )
+       insert into login_attempts (login_id) values ($1)`,
       [id, String(WINDOW_MINUTES)]
     );
-    await query("insert into login_attempts (login_id) values ($1)", [id]);
     fail(401, "Incorrect id or password.");
   }
 
-  // Success clears any recorded failures for this id.
-  await query("delete from login_attempts where login_id = $1", [id]);
+  const user: AuthUser = {
+    id: row.id,
+    role: row.role as "owner" | "staff",
+    staffId: row.staff_id,
+    displayName: row.display_name ?? "",
+    staffName: row.staff_name,
+    staffRole: row.staff_role,
+    assignedBusinessId: row.staff_business_id,
+  };
 
-  const token = await createSession(user.id);
+  // Session creation (which also clears failed attempts, same statement)
+  // and the bootstrap payload run in parallel: the payload needs only
+  // the verified user, not the session row. Login is therefore one
+  // client round trip returning user + bootstrap — no /me, no second
+  // bootstrap fetch. If bootstrap somehow fails, still log in and let
+  // the client refetch it.
+  const [token, bootstrap] = await Promise.all([
+    createSession(user.id, id),
+    buildBootstrap(user).catch(() => null),
+  ]);
+
   const res = NextResponse.json({
     ok: true,
     user: {
       id: user.id,
       role: user.role,
-      staffId: user.staff_id,
-      displayName: user.display_name,
+      staffId: user.staffId,
+      displayName: user.displayName,
     },
+    ...(bootstrap ? { bootstrap } : {}),
   });
   res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions());
   return res;

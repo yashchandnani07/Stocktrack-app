@@ -6,9 +6,10 @@ import {
   availableStockMap,
   direction,
   ENTRY_TYPES,
-  fetchLineItems,
   parseLines,
+  requireLineItems,
   serializeEntry,
+  validateEntryEdit,
   type EntryRow,
   type LineInput,
 } from "@/lib/server/entries";
@@ -16,25 +17,46 @@ import type { EntryType } from "@/lib/types";
 
 export const runtime = "nodejs";
 
-interface FullEntryRow extends EntryRow {
-  added_by_user_id: string | null;
-}
+type Client = Parameters<Parameters<typeof withTransaction>[0]>[0];
 
-async function loadEntry(
-  client: Parameters<Parameters<typeof withTransaction>[0]>[0],
+/**
+ * Take the per-business advisory lock for an entry in one hop: the lock
+ * key comes from the entry's own row, so no probe query is needed first.
+ * Returns the business id, or null when the entry does not exist.
+ */
+async function lockEntryBusiness(
+  client: Client,
   id: string
-): Promise<{ entry: FullEntryRow; lines: LineInput[] }> {
-  const { rows } = await client.query("select * from entries where id = $1", [id]);
-  if (!rows.length) fail(404, "Entry not found.");
-  const { rows: lineRows } = await client.query(
-    "select item_id, qty, rate from entry_lines where entry_id = $1 order by id",
+): Promise<string | null> {
+  const { rows } = await client.query(
+    `select business_id, pg_advisory_xact_lock(hashtext(business_id)) as locked
+       from entries where id = $1`,
     [id]
   );
+  return rows.length ? (rows[0].business_id as string) : null;
+}
+
+/** Entry row + its lines in one query (call under the advisory lock). */
+async function loadEntry(
+  client: Client,
+  id: string
+): Promise<{ entry: EntryRow; lines: LineInput[] }> {
+  const { rows } = await client.query(
+    `select e.*,
+            coalesce(
+              (select json_agg(json_build_object('itemId', l.item_id, 'qty', l.qty)
+                               order by l.id)
+                 from entry_lines l where l.entry_id = e.id),
+              '[]'::json
+            ) as lines
+       from entries e where e.id = $1`,
+    [id]
+  );
+  if (!rows.length) fail(404, "Entry not found.");
+  const row = rows[0] as EntryRow & { lines: { itemId: string; qty: number }[] };
   return {
-    entry: rows[0] as FullEntryRow,
-    lines: (lineRows as { item_id: string; qty: string; rate: string }[]).map(
-      (l) => ({ itemId: l.item_id, qty: Number(l.qty), rate: Number(l.rate) })
-    ),
+    entry: row,
+    lines: row.lines.map((l) => ({ itemId: l.itemId, qty: Number(l.qty) })),
   };
 }
 
@@ -44,15 +66,8 @@ export const PATCH = handle(async (req, { params }) => {
   const body = await readBody(req);
 
   const entry = await withTransaction(async (client) => {
-    // Lock by the entry's business; need the row first to know it, then
-    // re-read under the lock so concurrent entry writes cannot interleave.
-    const probe = await client.query(
-      "select business_id from entries where id = $1",
-      [id]
-    );
-    if (!probe.rows.length) fail(404, "Entry not found.");
-    const businessId = probe.rows[0].business_id as string;
-    await client.query("select pg_advisory_xact_lock(hashtext($1))", [businessId]);
+    const businessId = await lockEntryBusiness(client, id);
+    if (!businessId) fail(404, "Entry not found.");
 
     const { entry: existing, lines: existingLines } = await loadEntry(client, id);
 
@@ -84,66 +99,78 @@ export const PATCH = handle(async (req, { params }) => {
       date = parsed.toISOString();
     }
 
-    if (partyId) {
-      const party = await client.query(
-        "select business_id from parties where id = $1",
-        [partyId]
-      );
-      if (!party.rows.length || party.rows[0].business_id !== businessId) {
-        fail(400, "Party does not belong to this business.");
-      }
-    }
-    if (number !== existing.number || type !== existing.type) {
-      const dup = await client.query(
-        "select id from entries where business_id=$1 and type=$2 and number=$3 and id <> $4",
-        [businessId, type, number, id]
-      );
-      if (dup.rows.length) fail(409, `Entry number ${number} is already used.`);
-    }
-
-    const items = await fetchLineItems(client, businessId, lines);
-
-    // Negative-stock guard: stock without this entry, plus the edited
-    // entry's contribution, must stay >= 0 for every affected item. This
-    // covers both overselling on a stock-out edit and shrinking an old
-    // stock-in that later entries already consumed.
     const affected = [
       ...new Set([
         ...existingLines.map((l) => l.itemId),
         ...lines.map((l) => l.itemId),
       ]),
     ];
-    const withoutEntry = await availableStockMap(client, affected, id);
+    // One validation query: party, number clash, items + stock without
+    // this entry. (Previously five sequential hops.)
+    const v = await validateEntryEdit(client, {
+      businessId,
+      entryId: id,
+      type,
+      number,
+      partyId,
+      itemIds: affected,
+    });
+    if (!v.partyOk) fail(400, "Party does not belong to this business.");
+    if (
+      (number !== existing.number || type !== existing.type) &&
+      v.dup
+    ) {
+      fail(409, `Entry number ${number} is already used.`);
+    }
+    requireLineItems(v, businessId, lines);
+
+    // Negative-stock guard: stock without this entry, plus the edited
+    // entry's contribution, must stay >= 0 for every affected item. This
+    // covers both overselling on a stock-out edit and shrinking an old
+    // stock-in that later entries already consumed.
     for (const itemId of affected) {
       const contribution =
         direction(type) *
         lines.filter((l) => l.itemId === itemId).reduce((s, l) => s + l.qty, 0);
-      if ((withoutEntry.get(itemId) ?? 0) + contribution < -1e-9) {
-        const name =
-          items.get(itemId)?.name ??
-          (
-            await client.query("select name from items where id = $1", [itemId])
-          ).rows[0]?.name;
+      if ((v.available.get(itemId) ?? 0) + contribution < -1e-9) {
         fail(
           409,
-          `This change would make stock of ${name} go below zero. Fix the later entries first.`
+          `This change would make stock of ${v.items.get(itemId)?.name} go below zero. Fix the later entries first.`
         );
       }
     }
 
-    const updated = await client.query(
-      `update entries set type=$1, number=$2, date=$3, party_id=$4, note=$5
-        where id=$6 returning *`,
-      [type, number, date, partyId, note, id]
+    // One write statement: update entry, replace its lines. The delete
+    // and insert see the same pre-statement snapshot, so the delete can
+    // never remove the freshly inserted lines.
+    const written = await client.query(
+      `with updated as (
+         update entries set type=$1, number=$2, date=$3, party_id=$4, note=$5
+          where id=$6 returning *
+       ), removed as (
+         delete from entry_lines where entry_id = $6 returning entry_id
+       ), inserted_lines as (
+         insert into entry_lines (entry_id, item_id, qty)
+         select updated.id, unnest($7::text[]), unnest($8::numeric[])
+           from updated
+         returning entry_id
+       )
+       select (select row_to_json(updated) from updated) as entry,
+              (select count(*)::int from removed) as removed_count,
+              (select count(*)::int from inserted_lines) as line_count`,
+      [
+        type,
+        number,
+        date,
+        partyId,
+        note,
+        id,
+        lines.map((l) => l.itemId),
+        lines.map((l) => l.qty),
+      ]
     );
-    await client.query("delete from entry_lines where entry_id = $1", [id]);
-    for (const l of lines) {
-      await client.query(
-        "insert into entry_lines (entry_id, item_id, qty, rate) values ($1,$2,$3,$4)",
-        [id, l.itemId, l.qty, l.rate]
-      );
-    }
-    return serializeEntry(updated.rows[0] as EntryRow, lines);
+    const row = written.rows[0] as { entry: EntryRow };
+    return serializeEntry(row.entry, lines);
   });
 
   return NextResponse.json({ ok: true, value: entry, entry });
@@ -154,14 +181,8 @@ export const DELETE = handle(async (req, { params }) => {
   const { id } = await params;
 
   await withTransaction(async (client) => {
-    const probe = await client.query(
-      "select business_id from entries where id = $1",
-      [id]
-    );
-    if (!probe.rows.length) fail(404, "Entry not found.");
-    await client.query("select pg_advisory_xact_lock(hashtext($1))", [
-      probe.rows[0].business_id,
-    ]);
+    const businessId = await lockEntryBusiness(client, id);
+    if (!businessId) fail(404, "Entry not found.");
 
     const { entry: existing, lines } = await loadEntry(client, id);
     const itemIds = [...new Set(lines.map((l) => l.itemId))];

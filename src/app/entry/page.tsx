@@ -14,12 +14,12 @@ import {
   SearchInput,
   Sheet,
 } from "@/components/ui";
-import { formatDate, formatINR, monthName } from "@/lib/format";
+import { formatDate, formatQty, monthName } from "@/lib/format";
 import { summaryForRange, useStore } from "@/lib/store";
 import { ENTRY_TYPE_LABEL, type EntryType } from "@/lib/types";
 
 type RangePreset = "7d" | "30d" | "month" | "all";
-type Tab = "all" | EntryType | "to_receive";
+type Tab = "all" | EntryType;
 
 const RANGE_OPTIONS: { value: RangePreset; label: string }[] = [
   { value: "7d", label: "Last 7 Days" },
@@ -64,8 +64,6 @@ function rangeFor(preset: RangePreset): { from: Date; to: Date } | null {
 }
 
 const NEW_ENTRY_OPTIONS: { type: EntryType; hint: string }[] = [
-  { type: "purchase", hint: "Bought stock from a supplier" },
-  { type: "sale", hint: "Sold stock — make a bill" },
   { type: "store_in", hint: "Stock received into the store" },
   { type: "store_out", hint: "Stock issued out of the store" },
 ];
@@ -82,20 +80,11 @@ export default function EntryPage() {
     ? state.currentBusinessId
     : permissions.assignedBusinessId;
 
-  const tabs: { value: Tab; label: string }[] = isOwner
-    ? [
-        { value: "all", label: "All" },
-        { value: "sale", label: "Sale" },
-        { value: "purchase", label: "Purchase" },
-        { value: "store_in", label: "Store In" },
-        { value: "store_out", label: "Store Out" },
-        { value: "to_receive", label: "To Receive" },
-      ]
-    : [
-        { value: "all", label: "All" },
-        { value: "store_in", label: "Store In" },
-        { value: "store_out", label: "Store Out" },
-      ];
+  const tabs: { value: Tab; label: string }[] = [
+    { value: "all", label: "All" },
+    { value: "store_in", label: "Stock In" },
+    { value: "store_out", label: "Stock Out" },
+  ];
 
   // Keep the selected tab valid when switching between owner and staff.
   useEffect(() => {
@@ -125,12 +114,7 @@ export default function EntryPage() {
         const d = new Date(e.date);
         return d >= range.from && d <= range.to;
       })
-      .filter((e) => {
-        if (tab === "all") return true;
-        if (tab === "to_receive")
-          return e.type === "sale" && e.partyId !== null;
-        return e.type === tab;
-      })
+      .filter((e) => tab === "all" || e.type === tab)
       .filter((e) => {
         if (!q) return true;
         const party = state.parties.find((p) => p.id === e.partyId);
@@ -160,7 +144,6 @@ export default function EntryPage() {
         name: item?.name ?? "Deleted item",
         unit: item?.unit ?? "Piece",
         qty: l.qty,
-        rate: l.rate,
       };
     });
   }
@@ -178,7 +161,7 @@ export default function EntryPage() {
 
   return (
     <div className="pb-24">
-      <PageHeader title="Entry & Bill" />
+      <PageHeader title="Entries" />
       <div className="px-4">
         <BusinessSwitcher />
       </div>
@@ -187,22 +170,18 @@ export default function EntryPage() {
         <div className="grid grid-cols-2 gap-3 px-4 mt-4">
           <Card className="p-4">
             <p className="text-[13px] font-semibold text-muted">
-              {monthName(now)} Sales
+              {monthName(now)} Stock In qty
             </p>
             <p className="text-xl font-bold text-ink mt-1 tabular-nums">
-              {formatINR(monthSummary.totalSales)}
+              {formatQty(monthSummary.qtyIn)}
             </p>
           </Card>
           <Card className="p-4">
             <p className="text-[13px] font-semibold text-muted">
-              {monthName(now)} Profit
+              {monthName(now)} Stock Out qty
             </p>
-            <p
-              className={`text-xl font-bold mt-1 tabular-nums ${
-                monthSummary.totalProfit < 0 ? "text-danger" : "text-accent"
-              }`}
-            >
-              {formatINR(monthSummary.totalProfit)}
+            <p className="text-xl font-bold text-ink mt-1 tabular-nums">
+              {formatQty(monthSummary.qtyOut)}
             </p>
           </Card>
         </div>
@@ -277,7 +256,6 @@ export default function EntryPage() {
                 state.parties.find((p) => p.id === entry.partyId)?.name ?? null
               }
               lines={resolveLines(entry.id)}
-              showMoney={isOwner}
             />
           ))
         )}
@@ -293,10 +271,10 @@ export default function EntryPage() {
             {isOwner ? (
               <>
                 <Link
-                  href="/entry/new?type=purchase"
-                  className="flex-1 min-h-[52px] rounded-xl bg-[#BE3A34] text-white font-semibold text-[15px] inline-flex items-center justify-center active:opacity-90"
+                  href="/entry/new?type=store_in"
+                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
                 >
-                  Purchase
+                  Stock In
                 </Link>
                 <button
                   type="button"
@@ -318,10 +296,10 @@ export default function EntryPage() {
                   </svg>
                 </button>
                 <Link
-                  href="/entry/new?type=sale"
-                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                  href="/entry/new?type=store_out"
+                  className="flex-1 min-h-[52px] rounded-xl bg-[#BE3A34] text-white font-semibold text-[15px] inline-flex items-center justify-center active:opacity-90"
                 >
-                  Sales / Bill
+                  Stock Out
                 </Link>
               </>
             ) : (

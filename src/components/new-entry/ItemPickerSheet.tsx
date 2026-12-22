@@ -6,8 +6,7 @@ import {
   categoryItemCount,
   useStore,
 } from "@/lib/store";
-import { formatINR, formatQty } from "@/lib/format";
-import type { EntryType } from "@/lib/types";
+import { formatQty } from "@/lib/format";
 import {
   Button,
   Chip,
@@ -19,8 +18,7 @@ import {
   inputClass,
 } from "@/components/ui";
 import {
-  defaultRate,
-  linesTotal,
+  linesQtyTotal,
   makeLine,
   parseNum,
   type DraftLine,
@@ -30,14 +28,12 @@ export default function ItemPickerSheet({
   open,
   onClose,
   businessId,
-  entryType,
   lines,
   onDone,
 }: {
   open: boolean;
   onClose: () => void;
   businessId: string;
-  entryType: EntryType;
   lines: DraftLine[];
   onDone: (lines: DraftLine[]) => void;
 }) {
@@ -57,8 +53,6 @@ export default function ItemPickerSheet({
   const [showAddItem, setShowAddItem] = useState(false);
   const [itemName, setItemName] = useState("");
   const [itemCategoryId, setItemCategoryId] = useState<string>("");
-  const [purchasePrice, setPurchasePrice] = useState("");
-  const [salePrice, setSalePrice] = useState("");
   const [openingStock, setOpeningStock] = useState("");
 
   useEffect(() => {
@@ -109,7 +103,7 @@ export default function ItemPickerSheet({
     [draft]
   );
   const selected = draft.filter((l) => parseNum(l.qty) > 0);
-  const total = linesTotal(selected);
+  const totalQty = linesQtyTotal(selected);
 
   function setLine(itemId: string, patch: Partial<DraftLine>) {
     setDraft((prev) => {
@@ -117,7 +111,7 @@ export default function ItemPickerSheet({
       const existing = prev.find((l) => l.itemId === itemId);
       if (!existing) {
         if (!item) return prev;
-        return [...prev, { ...makeLine(item, entryType), ...patch }];
+        return [...prev, { ...makeLine(item), ...patch }];
       }
       return prev.map((l) => (l.itemId === itemId ? { ...l, ...patch } : l));
     });
@@ -147,8 +141,6 @@ export default function ItemPickerSheet({
       barcode: "",
       unit: "Piece",
       openingStock: parseNum(openingStock),
-      purchasePrice: parseNum(purchasePrice),
-      salePrice: parseNum(salePrice),
     });
     setBusy(false);
     if (!res.ok) {
@@ -157,14 +149,12 @@ export default function ItemPickerSheet({
     }
     setError("");
     setItemName("");
-    setPurchasePrice("");
-    setSalePrice("");
     setOpeningStock("");
     setShowAddItem(false);
     // Make the new item visible and selected with qty 1 (editable right away).
     setSearch("");
     setCategoryId(null);
-    setDraft((prev) => [...prev, makeLine(res.value, entryType, "1")]);
+    setDraft((prev) => [...prev, makeLine(res.value, "1")]);
   }
 
   function done() {
@@ -245,7 +235,6 @@ export default function ItemPickerSheet({
             {visibleItems.map((item) => {
               const line = draftByItem.get(item.id);
               const qty = line?.qty ?? "";
-              const rate = line?.rate ?? String(defaultRate(item, entryType));
               const isSelected = parseNum(qty) > 0;
               return (
                 <div
@@ -279,9 +268,7 @@ export default function ItemPickerSheet({
                       </p>
                     )}
                   </div>
-                  <div
-                    className={`grid gap-2 mt-3 ${isOwner ? "grid-cols-2" : "grid-cols-1"}`}
-                  >
+                  <div className="mt-3">
                     <label className="block">
                       <span className="block text-xs font-semibold text-muted mb-1">
                         Enter quantity
@@ -289,7 +276,7 @@ export default function ItemPickerSheet({
                       <input
                         value={qty}
                         onChange={(e) =>
-                          setLine(item.id, { qty: e.target.value, rate })
+                          setLine(item.id, { qty: e.target.value })
                         }
                         onFocus={(e) => e.target.select()}
                         placeholder="0"
@@ -300,26 +287,6 @@ export default function ItemPickerSheet({
                         className={inputClass}
                       />
                     </label>
-                    {isOwner && (
-                      <label className="block">
-                        <span className="block text-xs font-semibold text-muted mb-1">
-                          Rate (₹)
-                        </span>
-                        <input
-                          value={rate}
-                          onChange={(e) =>
-                            setLine(item.id, { rate: e.target.value })
-                          }
-                          onFocus={(e) => e.target.select()}
-                          placeholder="0"
-                          type="number"
-                          inputMode="decimal"
-                          min="0"
-                          step="any"
-                          className={inputClass}
-                        />
-                      </label>
-                    )}
                   </div>
                 </div>
               );
@@ -355,32 +322,6 @@ export default function ItemPickerSheet({
                   ))}
                 </select>
               </Field>
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="Purchase price (₹)">
-                  <input
-                    value={purchasePrice}
-                    onChange={(e) => setPurchasePrice(e.target.value)}
-                    placeholder="0"
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="any"
-                    className={inputClass}
-                  />
-                </Field>
-                <Field label="Sale price (₹)">
-                  <input
-                    value={salePrice}
-                    onChange={(e) => setSalePrice(e.target.value)}
-                    placeholder="0"
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="any"
-                    className={inputClass}
-                  />
-                </Field>
-              </div>
               <Field label="Opening stock">
                 <input
                   value={openingStock}
@@ -417,23 +358,19 @@ export default function ItemPickerSheet({
 
         {/* Footer */}
         <div className="sticky bottom-0 -mx-5 px-5 pt-3 pb-1 -mb-2 bg-paper border-t border-line">
-          {isOwner && (
+          {selected.length > 0 && (
             <div className="flex items-center justify-between mb-2.5">
               <span className="text-sm font-medium text-muted">
-                Total stock value
-                {selected.length > 0 &&
-                  ` · ${selected.length} item${selected.length === 1 ? "" : "s"}`}
+                Total qty
+                {` · ${selected.length} item${selected.length === 1 ? "" : "s"}`}
               </span>
               <span className="text-[17px] font-bold text-ink">
-                {formatINR(total)}
+                {formatQty(totalQty)}
               </span>
             </div>
           )}
           <Button onClick={done} className="w-full min-h-[52px]">
             Done
-            {!isOwner && selected.length > 0
-              ? ` · ${selected.length} item${selected.length === 1 ? "" : "s"}`
-              : ""}
           </Button>
         </div>
       </div>

@@ -53,15 +53,38 @@ function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export async function createSession(userId: string): Promise<string> {
+/**
+ * Create a session in ONE database hop. When `clearAttemptsFor` is given
+ * (successful login), that id's failed-attempt rows are deleted in the
+ * same statement. Expired-session cleanup used to be awaited on every
+ * login; it is now probabilistic and fire-and-forget — expiry is always
+ * enforced at lookup time, so a skipped sweep is harmless.
+ */
+export async function createSession(
+  userId: string,
+  clearAttemptsFor?: string
+): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-  await query(
-    "insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)",
-    [tokenHash(token), userId, expires.toISOString()]
-  );
-  // Opportunistic cleanup of expired sessions.
-  await query("delete from sessions where expires_at < now()").catch(() => {});
+  if (clearAttemptsFor) {
+    await query(
+      `with cleared as (
+         delete from login_attempts where login_id = $4 returning 1
+       )
+       insert into sessions (token_hash, user_id, expires_at)
+       values ($1, $2, $3)`,
+      [tokenHash(token), userId, expires.toISOString(), clearAttemptsFor]
+    );
+  } else {
+    await query(
+      "insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)",
+      [tokenHash(token), userId, expires.toISOString()]
+    );
+  }
+  if (Math.random() < 0.02) {
+    // Opportunistic cleanup; never awaited, never on the hot path.
+    void query("delete from sessions where expires_at < now()").catch(() => {});
+  }
   return token;
 }
 
@@ -152,7 +175,7 @@ export function permissionsFor(user: AuthUser) {
       canDeleteEntries: true,
       canManageStaff: true,
       canManageCatalog: true,
-      allowedEntryTypes: ["purchase", "store_in", "sale", "store_out"],
+      allowedEntryTypes: ["store_in", "store_out"],
       assignedBusinessId: null as string | null,
     };
   }

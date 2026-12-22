@@ -10,7 +10,7 @@ import {
   isLowStock,
 } from "@/lib/store";
 import type { Item } from "@/lib/types";
-import { formatINR, formatQty } from "@/lib/format";
+import { formatQty } from "@/lib/format";
 import BusinessSwitcher from "@/components/BusinessSwitcher";
 import {
   Button,
@@ -42,8 +42,8 @@ function ItemsPageInner() {
   const [filter, setFilter] = useState<CategoryFilter>("all");
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [itemSheetOpen, setItemSheetOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   // Open the Add Item sheet when arriving with ?add=1 (Stock home link).
   const addParamHandled = useRef(false);
@@ -193,10 +193,11 @@ function ItemsPageInner() {
       />
 
       <div className="px-4 space-y-4">
+        <BusinessSwitcher />
+
         {!online && (
           <p className="text-[13px] text-muted">Needs internet to make changes.</p>
         )}
-        <BusinessSwitcher />
 
         <SearchInput
           value={search}
@@ -299,14 +300,6 @@ function ItemsPageInner() {
                 categoryName ?? "No category",
                 item.barcode ? `Barcode ${item.barcode}` : null,
               ].filter(Boolean);
-              const priceParts = [
-                item.purchasePrice > 0
-                  ? `Buy ${formatINR(item.purchasePrice)}`
-                  : null,
-                item.salePrice > 0
-                  ? `Sell ${formatINR(item.salePrice)}`
-                  : null,
-              ].filter(Boolean);
               return (
                 <button
                   key={item.id}
@@ -320,11 +313,6 @@ function ItemsPageInner() {
                     <p className="text-[13px] text-muted truncate mt-0.5">
                       {metaParts.join(" · ")}
                     </p>
-                    {priceParts.length > 0 && (
-                      <p className="text-[13px] text-muted truncate">
-                        {priceParts.join(" · ")}
-                      </p>
-                    )}
                   </div>
                   <div className="text-right shrink-0">
                     <p

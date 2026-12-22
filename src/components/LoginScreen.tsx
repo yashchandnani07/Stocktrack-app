@@ -41,7 +41,7 @@ export default function LoginScreen() {
             in one place
           </h1>
           <p className="mt-4 text-[15px] leading-6 text-muted">
-            Stock, purchase and sales entries for your business
+            Stock in and stock out entries for your business
           </p>
         </div>
 

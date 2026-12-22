@@ -11,7 +11,7 @@
  * then posts SKIP_WAITING, so a swap never happens mid-entry. The outbox
  * lives in IndexedDB and is untouched by cache updates.
  */
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const SHELL_CACHE = `stocktrack-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `stocktrack-static-${CACHE_VERSION}`;
 const SHELL_URLS = [
@@ -228,8 +228,22 @@ async function flushOutbox() {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
+        // Pure inventory: Stock In/Out only, lines are itemId + qty
+        // (strip any legacy rate/price fields from older app versions).
         body: JSON.stringify({
-          ...record.payload,
+          businessId: record.payload.businessId,
+          type:
+            record.payload.type === "purchase" ||
+            record.payload.type === "store_in"
+              ? "store_in"
+              : "store_out",
+          partyId: record.payload.partyId ?? null,
+          lines: (record.payload.lines || []).map((l) => ({
+            itemId: l.itemId,
+            qty: l.qty,
+          })),
+          date: record.payload.date,
+          ...(record.payload.note ? { note: record.payload.note } : {}),
           clientId: record.clientId,
         }),
       });

@@ -10,7 +10,7 @@ import OfflineStatus from "@/components/OfflineStatus";
 
 export const metadata: Metadata = {
   title: "StockTrack",
-  description: "Stock, purchase and sales entries for your business",
+  description: "Stock in and stock out entries for your business",
   manifest: "/manifest.json",
   icons: { icon: "/icon.svg" },
 };

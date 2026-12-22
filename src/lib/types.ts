@@ -19,8 +19,6 @@ export interface Item {
   barcode: string;
   unit: string; // e.g. "Piece"
   openingStock: number;
-  purchasePrice: number;
-  salePrice: number;
   /**
    * Low-stock alert level (owner only; absent in staff payloads).
    * Null = no alert. Item is low when 0 < availableStock <= threshold.
@@ -33,14 +31,15 @@ export interface Item {
   totalOut?: number;
 }
 
-export type PartyType = "supplier" | "customer" | "both";
-
+/**
+ * A party is only an optional plain reference on an entry (who the stock
+ * came from / went to) — name and phone, nothing else.
+ */
 export interface Party {
   id: ID;
   businessId: ID;
   name: string;
   phone: string;
-  type: PartyType;
 }
 
 export type StaffRole = "owner" | "operator" | null;
@@ -55,19 +54,19 @@ export interface StaffMember {
   addedOn: string; // ISO date
 }
 
-export type EntryType = "purchase" | "store_in" | "sale" | "store_out";
+/** The only two entry types: Stock In adds stock, Stock Out removes it. */
+export type EntryType = "store_in" | "store_out";
 
 export interface EntryLine {
   itemId: ID;
   qty: number;
-  rate: number;
 }
 
 export interface Entry {
   id: ID;
   businessId: ID;
   type: EntryType;
-  /** Human number like P7, OUT3296, S12, IN45 */
+  /** Human number like IN45, OUT3296 (legacy converted entries keep theirs) */
   number: string;
   date: string; // ISO datetime
   partyId: ID | null;
@@ -102,13 +101,11 @@ export interface AppState {
 }
 
 export const ENTRY_TYPE_LABEL: Record<EntryType, string> = {
-  purchase: "Purchase",
-  store_in: "Store In",
-  sale: "Sale",
-  store_out: "Store Out",
+  store_in: "Stock In",
+  store_out: "Stock Out",
 };
 
 /** +1 for entries that add stock, -1 for entries that remove stock. */
 export function entryDirection(type: EntryType): 1 | -1 {
-  return type === "purchase" || type === "store_in" ? 1 : -1;
+  return type === "store_in" ? 1 : -1;
 }

@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { Card } from "@/components/ui";
-import { formatDateTime, formatINR, formatQty } from "@/lib/format";
-import { entryTotal } from "@/lib/store";
+import { formatDateTime, formatQty } from "@/lib/format";
+import { entryQtyTotal } from "@/lib/store";
 import { ENTRY_TYPE_LABEL, type Entry } from "@/lib/types";
 import { TYPE_BADGE_CLASS, type ResolvedLine } from "./shared";
 
@@ -12,14 +12,11 @@ export default function EntryCard({
   businessName,
   partyName,
   lines,
-  showMoney,
 }: {
   entry: Entry;
   businessName: string;
   partyName: string | null;
   lines: ResolvedLine[];
-  /** Owner only. Staff never see rates or totals. */
-  showMoney: boolean;
 }) {
   return (
     <Card className="overflow-hidden">
@@ -53,37 +50,25 @@ export default function EntryCard({
               <span className="text-ink min-w-0 truncate">{line.name}</span>
               <span className="shrink-0 text-muted tabular-nums">
                 {formatQty(line.qty)} {line.unit}
-                {showMoney && (
-                  <>
-                    {" × "}
-                    {formatINR(line.rate)}
-                    <span className="text-ink font-semibold">
-                      {"  "}
-                      {formatINR(line.qty * line.rate)}
-                    </span>
-                  </>
-                )}
               </span>
             </div>
           ))}
         </div>
 
-        {showMoney && (
-          <div className="mt-3 pt-2.5 border-t border-line flex items-baseline justify-between">
-            <span className="text-[13px] font-semibold text-muted">Total</span>
-            <span className="text-[15px] font-bold text-ink tabular-nums">
-              {formatINR(entryTotal(entry))}
-            </span>
-          </div>
-        )}
+        <div className="mt-3 pt-2.5 border-t border-line flex items-baseline justify-between">
+          <span className="text-[13px] font-semibold text-muted">Total qty</span>
+          <span className="text-[15px] font-bold text-ink tabular-nums">
+            {formatQty(entryQtyTotal(entry))}
+          </span>
+        </div>
       </Link>
 
       {entry.type === "store_out" && (
         <Link
-          href={`/entry/${entry.id}?voucher=1`}
+          href={`/entry/${entry.id}?slip=1`}
           className="flex items-center justify-between min-h-[44px] px-4 border-t border-line text-sm font-semibold text-accent active:bg-accent-soft"
         >
-          View Stock Issue Voucher
+          View entry slip
           <svg
             width="16"
             height="16"

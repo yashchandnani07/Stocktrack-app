@@ -77,7 +77,7 @@ export function AddStaffSheet({
         <p className="text-sm text-muted">
           New staff start with no role. After adding, tap{" "}
           <span className="font-semibold text-ink">Add Role</span> to make them
-          a Sales Purchase Operator and assign a warehouse.
+          a Stock Operator and assign a warehouse.
         </p>
         <Button onClick={submit} className="w-full" disabled={busy}>
           {busy ? "Adding…" : "Add Staff"}
@@ -131,7 +131,7 @@ export function ManageStaffSheet({
       return;
     }
     if (!isOwner && role === "operator" && !businessId) {
-      setError("Choose a warehouse. A Sales Purchase Operator must be assigned to one warehouse.");
+      setError("Choose a warehouse. A Stock Operator must be assigned to one warehouse.");
       return;
     }
     const patch: Partial<StaffMember> = isOwner
@@ -216,7 +216,7 @@ export function ManageStaffSheet({
                 className={inputClass}
               >
                 <option value="">No role</option>
-                <option value="operator">Sales Purchase Operator</option>
+                <option value="operator">Stock Operator</option>
               </select>
             </Field>
 
@@ -245,7 +245,7 @@ export function ManageStaffSheet({
 
             {role === "operator" && (
               <p className="rounded-xl bg-accent-soft px-4 py-3 text-sm text-ink">
-                As a Sales Purchase Operator, {name.trim() || member.name} can
+                As a Stock Operator, {name.trim() || member.name} can
                 do Stock In and Stock Out in the assigned warehouse only. They
                 cannot view inventory, delete items, or edit previous entries.
               </p>

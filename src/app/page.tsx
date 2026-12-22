@@ -11,7 +11,7 @@ import {
   startOfDay,
   type RangeMode,
 } from "@/components/stock/dateRange";
-import { formatDateTime, formatINR, formatQty, toDateInputValue } from "@/lib/format";
+import { formatDateTime, formatQty, toDateInputValue } from "@/lib/format";
 import {
   availableStock,
   isLowStock,
@@ -153,7 +153,7 @@ export default function StockHomePage() {
     return <div className="px-4 pt-10 text-muted">Loading…</div>;
   }
 
-  /* ---------------- Staff view: no inventory, no money ---------------- */
+  /* ---------------- Staff view: no inventory ---------------- */
   if (!permissions.canViewInventory) {
     const myEntries = currentStaff
       ? state.entries
@@ -298,14 +298,15 @@ export default function StockHomePage() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[12px] font-semibold uppercase tracking-wide text-faint">
-                Total Profit
+                Net qty movement
               </p>
               <p
                 className={`font-serif text-[42px] leading-[46px] font-normal ${
-                  summary.totalProfit < 0 ? "text-danger" : "text-accent"
+                  summary.netQty < 0 ? "text-danger" : "text-accent"
                 }`}
               >
-                {formatINR(summary.totalProfit)}
+                {summary.netQty > 0 ? "+" : ""}
+                {formatQty(summary.netQty)}
               </p>
             </div>
             <Link
@@ -320,18 +321,18 @@ export default function StockHomePage() {
           <div className="grid grid-cols-2 gap-3 mt-3 pt-3 border-t border-line">
             <div>
               <p className="text-[12px] font-semibold uppercase tracking-wide text-faint">
-                Total Purchase
+                Stock In qty
               </p>
               <p className="font-serif text-[26px] leading-8 font-normal text-ink mt-0.5">
-                {formatINR(summary.totalPurchase)}
+                {formatQty(summary.qtyIn)}
               </p>
             </div>
             <div>
               <p className="text-[12px] font-semibold uppercase tracking-wide text-faint">
-                Total Sales
+                Stock Out qty
               </p>
               <p className="font-serif text-[26px] leading-8 font-normal text-ink mt-0.5">
-                {formatINR(summary.totalSales)}
+                {formatQty(summary.qtyOut)}
               </p>
             </div>
           </div>
@@ -382,14 +383,6 @@ export default function StockHomePage() {
               active={effectiveCategoryId === "all"}
               onClick={() => setCategoryId("all")}
             />
-            {categories.map((c) => (
-              <Chip
-                key={c.id}
-                label={c.name}
-                active={effectiveCategoryId === c.id}
-                onClick={() => setCategoryId(c.id)}
-              />
-            ))}
             <Chip
               label={lowCount > 0 ? `Low stock · ${lowCount}` : "Low stock"}
               active={effectiveCategoryId === "low"}
@@ -404,6 +397,14 @@ export default function StockHomePage() {
                 setCategoryId(effectiveCategoryId === "out" ? "all" : "out")
               }
             />
+            {categories.map((c) => (
+              <Chip
+                key={c.id}
+                label={c.name}
+                active={effectiveCategoryId === c.id}
+                onClick={() => setCategoryId(c.id)}
+              />
+            ))}
           </div>
 
           {items.length === 0 ? (

@@ -1,18 +1,12 @@
-import { entryTotal } from "@/lib/store";
-import type { AppState, Entry, Party, PartyType } from "@/lib/types";
-
-export const PARTY_TYPE_LABEL: Record<PartyType, string> = {
-  supplier: "Supplier",
-  customer: "Customer",
-  both: "Both",
-};
+import { entryQtyTotal } from "@/lib/store";
+import type { AppState, Entry, Party } from "@/lib/types";
 
 export interface PartyStats {
-  /** Sum of purchase entries with this party. */
-  totalPurchase: number;
-  /** Sum of sale entries with this party. */
-  totalSale: number;
-  /** All entries with this party (any type). */
+  /** Total quantity that came in with this party (Stock In). */
+  qtyIn: number;
+  /** Total quantity that went out with this party (Stock Out). */
+  qtyOut: number;
+  /** All entries with this party. */
   entryCount: number;
   /** ISO date of the most recent entry, or null. */
   lastEntryDate: string | null;
@@ -29,16 +23,16 @@ export function partyStats(
     .filter((e) => e.businessId === businessId && e.partyId === partyId)
     .sort((a, b) => +new Date(b.date) - +new Date(a.date));
 
-  let totalPurchase = 0;
-  let totalSale = 0;
+  let qtyIn = 0;
+  let qtyOut = 0;
   for (const e of entries) {
-    if (e.type === "purchase") totalPurchase += entryTotal(e);
-    else if (e.type === "sale") totalSale += entryTotal(e);
+    if (e.type === "store_in") qtyIn += entryQtyTotal(e);
+    else qtyOut += entryQtyTotal(e);
   }
 
   return {
-    totalPurchase,
-    totalSale,
+    qtyIn,
+    qtyOut,
     entryCount: entries.length,
     lastEntryDate: entries[0]?.date ?? null,
     entries,

@@ -6,11 +6,10 @@ import { Suspense, use, useState } from "react";
 import EditEntryForm, {
   type EntryPatch,
 } from "@/components/entry/EditEntryForm";
-import Voucher from "@/components/entry/Voucher";
+import EntrySlip from "@/components/entry/EntrySlip";
 import {
-  PARTY_LABEL,
+  SLIP_TITLE,
   TYPE_BADGE_CLASS,
-  VOUCHER_TITLE,
   type ResolvedLine,
 } from "@/components/entry/shared";
 import {
@@ -20,8 +19,8 @@ import {
   ErrorBanner,
   Sheet,
 } from "@/components/ui";
-import { formatDateTime, formatINR, formatQty } from "@/lib/format";
-import { entryTotal, useStore } from "@/lib/store";
+import { formatDateTime, formatQty } from "@/lib/format";
+import { entryQtyTotal, useStore } from "@/lib/store";
 import { ENTRY_TYPE_LABEL } from "@/lib/types";
 
 function BackLink() {
@@ -43,7 +42,7 @@ function BackLink() {
       >
         <path d="M15 5l-7 7 7 7" />
       </svg>
-      Entry &amp; Bill
+      Entries
     </Link>
   );
 }
@@ -52,8 +51,8 @@ function EntryDetail({ id }: { id: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { state, actions, permissions, currentStaff, hydrated, online } = useStore();
-  const [voucherMode, setVoucherMode] = useState(
-    () => searchParams.get("voucher") === "1"
+  const [slipMode, setSlipMode] = useState(
+    () => searchParams.get("slip") === "1"
   );
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -108,10 +107,8 @@ function EntryDetail({ id }: { id: string }) {
       name: item?.name ?? "Deleted item",
       unit: item?.unit ?? "Piece",
       qty: l.qty,
-      rate: l.rate,
     };
   });
-  const showMoney = isOwner;
 
   async function handleSave(patch: EntryPatch): Promise<string | null> {
     if (!entry) return "Entry not found.";
@@ -135,7 +132,7 @@ function EntryDetail({ id }: { id: string }) {
     router.push("/entry");
   }
 
-  if (voucherMode) {
+  if (slipMode) {
     return (
       <div className="px-4 pt-3 print:px-0 print:pt-0">
         {/* The bottom nav lives in the layout; hide it when printing. */}
@@ -144,18 +141,17 @@ function EntryDetail({ id }: { id: string }) {
           <BackLink />
         </div>
         <div className="mt-2 print:mt-0">
-          <Voucher
+          <EntrySlip
             entry={entry}
             businessName={businessName}
             partyName={partyName}
             lines={lines}
-            showMoney={showMoney}
           />
         </div>
         <div className="flex gap-3 mt-4 print:hidden">
           <Button
             variant="outline"
-            onClick={() => setVoucherMode(false)}
+            onClick={() => setSlipMode(false)}
             className="flex-1"
           >
             Back to entry
@@ -235,7 +231,7 @@ function EntryDetail({ id }: { id: string }) {
               </div>
               {partyName && (
                 <div className="flex justify-between gap-3">
-                  <dt className="text-muted">{PARTY_LABEL[entry.type]}</dt>
+                  <dt className="text-muted">Party</dt>
                   <dd className="font-medium text-ink">{partyName}</dd>
                 </div>
               )}
@@ -250,16 +246,6 @@ function EntryDetail({ id }: { id: string }) {
                 <tr className="text-left text-muted border-y border-line">
                   <th className="py-2 pr-2 font-semibold">Item</th>
                   <th className="py-2 px-2 font-semibold text-right">Qty</th>
-                  {showMoney && (
-                    <>
-                      <th className="py-2 px-2 font-semibold text-right">
-                        Rate
-                      </th>
-                      <th className="py-2 pl-2 font-semibold text-right">
-                        Amount
-                      </th>
-                    </>
-                  )}
                 </tr>
               </thead>
               <tbody>
@@ -272,31 +258,17 @@ function EntryDetail({ id }: { id: string }) {
                     <td className="py-2.5 px-2 text-right text-ink tabular-nums whitespace-nowrap">
                       {formatQty(line.qty)} {line.unit}
                     </td>
-                    {showMoney && (
-                      <>
-                        <td className="py-2.5 px-2 text-right text-muted tabular-nums whitespace-nowrap">
-                          {formatINR(line.rate)}
-                        </td>
-                        <td className="py-2.5 pl-2 text-right font-medium text-ink tabular-nums whitespace-nowrap">
-                          {formatINR(line.qty * line.rate)}
-                        </td>
-                      </>
-                    )}
                   </tr>
                 ))}
               </tbody>
-              {showMoney && (
-                <tfoot>
-                  <tr className="font-bold text-ink">
-                    <td className="pt-3 pr-2" colSpan={3}>
-                      Total
-                    </td>
-                    <td className="pt-3 pl-2 text-right tabular-nums whitespace-nowrap">
-                      {formatINR(entryTotal(entry))}
-                    </td>
-                  </tr>
-                </tfoot>
-              )}
+              <tfoot>
+                <tr className="font-bold text-ink">
+                  <td className="pt-3 pr-2">Total qty</td>
+                  <td className="pt-3 px-2 text-right tabular-nums whitespace-nowrap">
+                    {formatQty(entryQtyTotal(entry))}
+                  </td>
+                </tr>
+              </tfoot>
             </table>
 
             {entry.note && (
@@ -310,10 +282,10 @@ function EntryDetail({ id }: { id: string }) {
           <div className="mt-4 space-y-3">
             <Button
               variant="outline"
-              onClick={() => setVoucherMode(true)}
+              onClick={() => setSlipMode(true)}
               className="w-full"
             >
-              View {VOUCHER_TITLE[entry.type].toLowerCase()}
+              View {SLIP_TITLE[entry.type].toLowerCase()} slip
             </Button>
 
             {isOwner && (

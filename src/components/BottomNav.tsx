@@ -62,7 +62,7 @@ export default function BottomNav() {
 
   const tabs = [
     { href: "/party", label: "Party", icon: ICONS.party, ownerOnly: true },
-    { href: "/entry", label: "Entry & Bill", icon: ICONS.entry, ownerOnly: false },
+    { href: "/entry", label: "Entries", icon: ICONS.entry, ownerOnly: false },
     { href: "/", label: "Stock", icon: ICONS.stock, ownerOnly: false },
     { href: "/items", label: "Items", icon: ICONS.items, ownerOnly: true },
     { href: "/settings", label: "Settings", icon: ICONS.settings, ownerOnly: false },

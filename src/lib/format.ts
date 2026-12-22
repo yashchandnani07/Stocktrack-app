@@ -1,13 +1,3 @@
-export function formatINR(n: number): string {
-  const sign = n < 0 ? "-" : "";
-  const abs = Math.abs(n);
-  const formatted = abs.toLocaleString("en-IN", {
-    minimumFractionDigits: abs % 1 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  });
-  return `${sign}₹${formatted}`;
-}
-
 export function formatQty(n: number): string {
   return n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 }

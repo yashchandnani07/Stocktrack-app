@@ -41,6 +41,33 @@ export interface OutboxRecord {
   attempts: number;
 }
 
+/**
+ * Pure-inventory transform for queued payloads: only Stock In / Stock
+ * Out survive (legacy queued purchase/sale map to their stock
+ * direction), and lines carry itemId + qty only — any legacy rate/price
+ * fields from an older app version are stripped before storage/sync.
+ */
+export function sanitizeQueuedPayload(
+  payload: QueuedEntryPayload
+): QueuedEntryPayload {
+  const rawType = payload.type as string;
+  const type: EntryType =
+    rawType === "purchase" || rawType === "store_in"
+      ? "store_in"
+      : "store_out";
+  return {
+    businessId: payload.businessId,
+    type,
+    partyId: payload.partyId ?? null,
+    lines: (payload.lines ?? []).map((l) => ({
+      itemId: l.itemId,
+      qty: l.qty,
+    })),
+    date: payload.date,
+    ...(payload.note ? { note: payload.note } : {}),
+  };
+}
+
 export interface CachedBootstrap {
   userId: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -130,13 +157,17 @@ export async function loadBootstrapCache(
 /* ---------------- outbox ---------------- */
 
 export async function enqueueEntry(record: OutboxRecord): Promise<void> {
-  await tx("outbox", "readwrite", (s) => s.put(record));
+  await tx("outbox", "readwrite", (s) =>
+    s.put({ ...record, payload: sanitizeQueuedPayload(record.payload) })
+  );
 }
 
 export async function updateOutboxRecord(
   record: OutboxRecord
 ): Promise<void> {
-  await tx("outbox", "readwrite", (s) => s.put(record));
+  await tx("outbox", "readwrite", (s) =>
+    s.put({ ...record, payload: sanitizeQueuedPayload(record.payload) })
+  );
 }
 
 export async function removeOutboxRecord(clientId: string): Promise<void> {
@@ -160,7 +191,9 @@ export async function listOutbox(userId: string): Promise<OutboxRecord[]> {
       resolve([]);
     }
   });
-  return rows.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
+  return rows
+    .map((r) => ({ ...r, payload: sanitizeQueuedPayload(r.payload) }))
+    .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
 }
 
 /* ---------------- meta ---------------- */

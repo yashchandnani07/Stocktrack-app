@@ -158,7 +158,7 @@ try {
     businessId: "biz-gd",
     type: "store_in",
     partyId: null,
-    lines: [{ itemId: "item-bgd-lamp", qty: 1, rate: 0 }],
+    lines: [{ itemId: "item-bgd-lamp", qty: 1 }],
     clientId,
   };
   const first = await apiFetch(page, "/api/entries", {
@@ -190,7 +190,7 @@ try {
       businessId: "biz-gd",
       type: "store_out",
       partyId: null,
-      lines: [{ itemId: "item-bgd-lamp", qty: 9999, rate: 0 }],
+      lines: [{ itemId: "item-bgd-lamp", qty: 9999 }],
       clientId: "test-offline-oversell-0001",
     },
   });
@@ -225,7 +225,7 @@ try {
   text = await waitText(/Pending sync/);
   check(
     "pending entry at top, no guessed OUT number, header status",
-    text.includes("Store Out · Pending") &&
+    text.includes("Stock Out · Pending") &&
       text.includes("Pending sync") &&
       /Offline — showing data from/.test(text) &&
       text.includes("1 pending"),
@@ -244,10 +244,10 @@ try {
   );
   const queuedClientId = queued[0].clientId;
 
-  // Voucher disabled until synced, with reason.
-  await page.getByRole("button", { name: /Store Out · Pending/ }).click();
-  text = await waitText(/Voucher is available after this entry syncs/);
-  check("voucher disabled until synced with reason", true);
+  // Entry slip disabled until synced, with reason.
+  await page.getByRole("button", { name: /Stock Out · Pending/ }).click();
+  text = await waitText(/Entry slip is available after this entry syncs/);
+  check("entry slip disabled until synced with reason", true);
   await page.keyboard.press("Escape").catch(() => {});
   await page.getByRole("button", { name: "Close" }).last().click();
 
@@ -267,12 +267,12 @@ try {
   await page.reload({ waitUntil: "commit" }).catch(() => {});
   text = await waitText(/Offline — showing data from/, page, 30000);
   check("app shell loads offline with stale-data label", text.includes("Items"));
-  await goOffline("/entry", /Pending sync|Entry & Bill/);
+  await goOffline("/entry", /Pending sync|Entries/);
   text = await waitText(/Pending sync/);
-  check("queue survives reload offline", text.includes("Store Out · Pending"));
+  check("queue survives reload offline", text.includes("Stock Out · Pending"));
 
   await context.setOffline(false);
-  text = await waitText(/Store Out · OUT\d+/);
+  text = await waitText(/Stock Out · OUT\d+/);
   await waitNoText(/Pending sync/);
   boot = await bootstrap();
   check(
@@ -288,7 +288,7 @@ try {
       businessId: "biz-gd",
       type: "store_out",
       partyId: null,
-      lines: [{ itemId: "item-hunter-knife", qty: 2, rate: 0 }],
+      lines: [{ itemId: "item-hunter-knife", qty: 2 }],
       clientId: queuedClientId,
     },
   });
@@ -315,7 +315,7 @@ try {
       businessId: "biz-gd",
       type: "store_out",
       partyId: null,
-      lines: [{ itemId: "item-metal-plane", qty: 3, rate: 0 }],
+      lines: [{ itemId: "item-metal-plane", qty: 3 }],
     },
   });
   check("second device drains stock online", drain.status === 201);
@@ -330,7 +330,7 @@ try {
     text.match(/Only[^\n]*/)?.[0] ?? ""
   );
   await screenshot(page, "offline-needs-attention");
-  await page.getByRole("button", { name: /Store Out · Pending/ }).click();
+  await page.getByRole("button", { name: /Stock Out · Pending/ }).click();
   await waitText(/Edit quantity/);
   await page.getByLabel(/Quantity for metal plane/).fill(String(availableNow));
   await page.getByRole("button", { name: /Edit quantity & retry/ }).click();
@@ -377,11 +377,11 @@ try {
     text.includes("Saved on this phone"),
     text.slice(0, 600)
   );
-  await goOffline("/entry", /Pending sync|Entry & Bill/);
+  await goOffline("/entry", /Pending sync|Entries/);
   text = await waitText(/Pending sync/);
   check(
     "staff pending visible to staff, no money in list",
-    text.includes("Store In · Pending") && !text.includes("₹")
+    text.includes("Stock In · Pending") && !text.includes("₹")
   );
   const staffCacheClean = await page.evaluate(
     () =>
@@ -417,7 +417,7 @@ try {
       businessId: "biz-gd",
       type: "store_out",
       partyId: null,
-      lines: [{ itemId: "item-dnsh-teddy", qty: 9999, rate: 0 }],
+      lines: [{ itemId: "item-dnsh-teddy", qty: 9999 }],
     },
   });
   check(
@@ -465,7 +465,7 @@ try {
   const swOriginal = readFileSync(swPath, "utf8");
   writeFileSync(
     swPath,
-    swOriginal.replace('CACHE_VERSION = "v1"', 'CACHE_VERSION = "v2test"')
+    swOriginal.replace(/CACHE_VERSION = "[^"]*"/, 'CACHE_VERSION = "vtest-update"')
   );
   await context.setOffline(false);
   await page.evaluate(async () => {
@@ -484,11 +484,16 @@ try {
     text = await waitText(/Pending sync/, page, 20000);
     check(
       "queue intact across SW update reload",
-      text.includes("Store In · Pending")
+      text.includes("Stock In · Pending")
     );
   }
   writeFileSync(swPath, swOriginal);
   await context.unroute("**/api/entries");
+  // The update toast's fallback reload may still be in flight; let any
+  // navigation settle before evaluating in the page again.
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
+  await page.waitForTimeout(2000);
+  await waitText(/Pending sync|Entries/, page, 20000).catch(() => "");
   for (let i = 0; i < 4; i++) {
     await page
       .getByRole("button", { name: /pending|Syncing|Offline/ })
@@ -498,7 +503,10 @@ try {
     const rows = await waitOutbox((r) => r.length === 0, 8000);
     if (rows.length === 0) break;
   }
-  boot = await bootstrap();
+  boot = await bootstrap().catch(async () => {
+    await page.waitForTimeout(1500);
+    return bootstrap();
+  });
   const outboxFinal = await readOutbox();
   check(
     "queued entry syncs after update",

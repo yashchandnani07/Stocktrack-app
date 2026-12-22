@@ -1,9 +1,11 @@
 # StockTrack
 
-Mobile-first inventory web app for the GD / Glow business — stock in/out,
-purchase & sale entries, items, categories, parties, staff with warehouse
-permissions. Built to replace a paid-subscription inventory app, and designed
-to be packaged as an Android APK later.
+Mobile-first **pure inventory** web app for the GD / Glow business — stock
+in/out quantities only. There are no prices, rates, amounts or balances
+anywhere in the app, for either role. Items, categories, parties (a plain
+name/phone reference on entries), staff with warehouse permissions. Built to
+replace a paid-subscription inventory app, and designed to be packaged as an
+Android APK later.
 
 ## Run it
 
@@ -33,40 +35,57 @@ permissions are enforced by the API on every request.
 
 ## What's built
 
-Bottom navigation mirrors the original app: **Party · Entry & Bill · Stock ·
-Items · Settings**.
+Bottom navigation: **Party · Entries · Stock · Items · Settings**.
 
-- **Stock** — business switcher (GD/Glow), Daily/Weekly/Monthly profit,
-  purchase and sales summary, category filter, item search (name/barcode),
-  item cards with available stock, big Stock In / Stock Out buttons.
-  **Reports** (`/reports`) — period totals, item-wise and category-wise
-  stock tables with stock value.
-- **Entry & Bill** — entry list with All / Sale / Purchase / Store In /
-  Store Out / To Receive tabs, date ranges, search; entry detail with
-  printable voucher (Stock Issue Voucher etc.); owner can edit or delete
-  previous entries and stock recalculates automatically.
-- **New Entry** — Purchase / Store In / Sale / Stock Out forms with party
-  selector sheet, category sheet with counts, item picker with available
-  stock and quantity/rate entry, auto entry numbers (P8, OUT3297, S43, IN19).
-  Overselling is blocked.
+- **Stock** — business switcher (GD/Glow), Daily/Weekly/Monthly quantity
+  movement (net, Stock In qty, Stock Out qty), category filter, item search
+  (name/barcode), item cards with available stock, big Stock In / Stock Out
+  buttons. **Reports** (`/reports`) — quantity movement for Today / This
+  week / This month / Last month, movement by category, and current stock
+  quantity by item and by category.
+- **Entries** — entry list with All / Stock In / Stock Out tabs, date
+  ranges, search, this-month Stock In/Out quantities; entry detail with a
+  printable entry slip (items and quantities); owner can edit (including
+  **Add item** to add new lines to an existing entry) or delete previous
+  entries and stock recalculates automatically.
+- **New Entry** — Stock In / Stock Out forms with optional party selector
+  sheet, category sheet with counts, item picker with available stock and
+  quantity entry, auto entry numbers (IN19, OUT3297). Overselling is blocked.
 - **Items & Categories** — item list with available stock, add/edit/delete
-  items (delete blocked if used in past entries), manage categories.
-- **Party** — suppliers/customers with purchase/sale totals, party detail
-  with their entries and quick New Purchase / New Sale actions.
-- **Staff & Settings** — staff grouped by role (Owner / Sales Purchase
-  Operator / No Role Assigned), add staff, assign role + warehouse,
-  permissions explainer, logged-in account + log out.
+  items (name, category, unit, barcode, opening stock, optional low-stock
+  alert threshold; delete blocked if used in past entries), manage
+  categories, and **CSV bulk import** (owner only; preview with problem
+  rows, sample file at `/sample-items.csv`, duplicate update/skip modes).
+  Items at/below their threshold show **Low** chips (Stock home filter +
+  Reports summary link); zero stock shows **Out**. Item cards on Stock
+  home are view-only — Stock In/Out starts from the big buttons / Entries.
+- **Offline write-queue** — Stock In/Out entries made offline (or dropped
+  mid-save) are saved on the phone (IndexedDB outbox, per login) and sync
+  automatically when back online, with client-UUID idempotency so stock is
+  never double-counted. Overselling or permission failures park as
+  "Needs attention" in Entries (edit quantity or discard). The app shell
+  is precached by a service worker; API data is never SW-cached.
+- **Dark Finora UI** — near-black background (#0A0A0C), #16161A cards with
+  hairline borders, Fraunces serif headings + Inter body, white pill
+  buttons, dark bottom nav. No glow/gradients.
+- **Party** — plain name/phone reference (who stock came from / went to),
+  Stock In/Out quantity totals per party, party detail with their entries
+  and quick Stock In / Stock Out actions. No balances.
+- **Staff & Settings** — staff grouped by role (Owner / Stock Operator /
+  No Role Assigned), add staff, assign role + warehouse, permissions
+  explainer, logged-in account + log out.
 
 ### Permission rules (enforced server-side in the API, not just hidden UI)
 
 - **Staff**: Stock In / Stock Out only, only in the warehouse the owner
-  assigned; cannot view inventory (no quantities, values, reports or money);
+  assigned; cannot view inventory (no stock quantities or reports);
   cannot delete items; cannot edit or delete previous entries; sees only
   their own entries.
 - **Owner**: full access, including editing previous entries to fix mistakes
   (stock recalculates), managing staff, items, categories and parties.
 
-Stock is always derived: opening stock + purchases/store-ins − sales/store-outs.
+Stock is always derived: opening stock + Stock In quantities − Stock Out
+quantities. The only entry types are `store_in` and `store_out`.
 
 ## Backend (Neon Postgres)
 
@@ -77,16 +96,25 @@ only data layer and enforce permissions server-side on every route.
 entry_lines, entry_counters, plus `users` (scrypt-hashed passwords), DB
 `sessions` (only the SHA-256 hash of the `st_session` cookie token is
 stored, 30-day expiry) and an `item_stock` view. Stock is always derived:
-opening stock + purchases/store-ins − sales/store-outs. Entry creation,
+opening stock + Stock In quantities − Stock Out quantities. Entry creation,
 edit and delete run in one transaction under a per-business advisory lock,
 so counter increments, oversell checks and negative-stock guards are atomic.
 
+`schema.sql` also carries the Phase 4 pure-inventory migration for
+databases created earlier: legacy purchase entries become Stock In and
+legacy sale entries become Stock Out (quantities and entry numbers
+preserved), item price columns / entry-line rates / party type are dropped,
+and legacy entry counters are deleted. It is idempotent — applying the
+schema (which the seed script does) is the whole migration.
+
 API: `POST /api/auth/login|logout`, `GET /api/auth/me`,
 `GET /api/bootstrap` (role-filtered full state — staff get only their
-assigned business, no prices/stock/money/phones, only their own entries),
-and owner-only CRUD for categories/items/parties/staff plus entry
+assigned business, no stock quantities/phones, only their own entries),
+owner-only CSV import (`POST /api/items/import`), and owner-only CRUD for
+categories/items/parties/staff plus entry
 create/edit/delete (staff may create store_in/store_out in their assigned
-warehouse only; rates and `addedBy` are forced server-side).
+warehouse only; `addedBy` is forced server-side). No API payload carries
+price/rate/amount fields for either role.
 See `docs/API_CONTRACT.md` for the full contract.
 
 ### Environment
@@ -98,9 +126,10 @@ sessions are DB rows.
 
 ### Seed / reset
 
-`scripts/seed.mjs` applies `schema.sql`, then replicates the demo data from
-`src/lib/seed.ts` exactly (same ids, counters, entries, dates relative to
-the seed day). It is idempotent; `--reset` truncates everything first and
+`scripts/seed.mjs` applies `schema.sql` (including the pure-inventory
+migration), then loads the demo data (same ids, counters and quantities as
+before; entries are Stock In/Stock Out only, dates relative to the seed
+day). It is idempotent; `--reset` truncates everything first and
 reseeds, restoring pristine demo data. Login users (owner + staff linked to
 `staff-prashant`) are created/updated only when the `SEED_*` env vars are
 set — passwords are read from env at seed time and stored as scrypt hashes:

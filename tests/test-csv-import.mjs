@@ -45,7 +45,12 @@ async function chooseFile(name, content) {
     mimeType: "text/csv",
     buffer: Buffer.from(content, "utf8"),
   });
-  await sleep(600);
+  // Condition wait (not a fixed sleep): preview or a file-level error.
+  await page.waitForFunction(
+    () => /item(s)? ready|more than 2,000 rows|no name column/.test(document.body.innerText),
+    null,
+    { timeout: 30000 }
+  );
 }
 async function clickImportButton(label) {
   await page.getByRole("button", { name: label, exact: true }).click();
@@ -137,9 +142,9 @@ try {
     check("2 stock = opening stock", item10?.availableStock === 10, `got ${item10?.availableStock}`);
     const item01 = imported.find((i) => i.name === "Import Item 01");
     check("2 threshold imported", item01?.lowStockThreshold === 100);
-    check("2 price columns ignored (price stays 0)",
-      item01?.purchasePrice === 0 && item01?.salePrice === 0,
-      `buy=${item01?.purchasePrice} sell=${item01?.salePrice}`);
+    check("2 price columns ignored (no price fields in payload)",
+      item01 && !("purchasePrice" in item01) && !("salePrice" in item01),
+      JSON.stringify(item01));
     const catNames = boot.categories.filter((c) => c.businessId === "biz-gd").map((c) => c.name);
     check("2 categories auto-created", catNames.includes("NewCatA") && catNames.includes("NewCatB"));
   });
