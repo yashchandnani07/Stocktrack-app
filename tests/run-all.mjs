@@ -48,6 +48,7 @@ const SUITES = {
   csv: "test-csv-import.mjs",
   "low-stock": "test-low-stock.mjs",
   offline: "test-offline.mjs",
+  "item-detail": "test-item-detail.mjs",
 };
 
 const args = process.argv.slice(2);

@@ -109,3 +109,16 @@ export const ENTRY_TYPE_LABEL: Record<EntryType, string> = {
 export function entryDirection(type: EntryType): 1 | -1 {
   return type === "store_in" ? 1 : -1;
 }
+
+/** Low: at/below the owner's alert level, but not yet out. */
+export function isLowStock(
+  item: Pick<Item, "lowStockThreshold">,
+  available: number
+): boolean {
+  return (
+    item.lowStockThreshold !== null &&
+    item.lowStockThreshold !== undefined &&
+    available > 0 &&
+    available <= item.lowStockThreshold
+  );
+}

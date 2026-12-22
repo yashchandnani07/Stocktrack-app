@@ -20,6 +20,7 @@ import type {
   StaffMember,
 } from "./types";
 import { entryDirection } from "./types";
+import { clearFilterSort } from "./itemFilter";
 import type { ImportRow, ImportSummary } from "./csv";
 import {
   enqueueEntry,
@@ -127,18 +128,10 @@ export function isOutOfStock(available: number): boolean {
   return available <= 0;
 }
 
-/** Low: at/below the owner's alert level, but not yet out. */
-export function isLowStock(
-  item: Pick<Item, "lowStockThreshold">,
-  available: number
-): boolean {
-  return (
-    item.lowStockThreshold !== null &&
-    item.lowStockThreshold !== undefined &&
-    available > 0 &&
-    available <= item.lowStockThreshold
-  );
-}
+/* isLowStock lives in types.ts (leaf module) so itemFilter.ts can use
+   it without a store <-> itemFilter import cycle; re-exported here
+   for existing importers. */
+export { isLowStock } from "./types";
 
 export interface ItemStockSummary {
   opening: number;
@@ -718,6 +711,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     userRef.current = null;
     selectedBusinessRef.current = null;
     clearSnapshots();
+    // sessionStorage survives logout in the same tab: the next user
+    // must not inherit this user's Filter & Sort choice.
+    clearFilterSort();
     // Queued entries stay in IndexedDB under their owner's login; they
     // are only hidden from this (now logged-out) session.
     setOutbox([]);
@@ -728,6 +724,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const applyBootstrap = useCallback(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (body: any): AppState => {
+      // User switch without an explicit logout (e.g. cookie swapped in
+      // another tab, then a refetch): drop the previous user's
+      // persisted Filter & Sort before the new user's pages load it.
+      if (
+        body?.user &&
+        userRef.current &&
+        (body.user as AuthUser).id !== userRef.current.id
+      )
+        clearFilterSort();
       if (body?.user) userRef.current = body.user as AuthUser;
       const next = normalizeBootstrap(body, userRef.current);
       // Keep the owner's GD/Glow selection across refetches; staff are
@@ -1078,6 +1083,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         if (res.status < 200 || res.status >= 300)
           return fail(errorMessage(res));
+        // Fresh login in this tab: never inherit a previous user's
+        // persisted Filter & Sort (sessionStorage survives logout).
+        clearFilterSort();
         // Login returns user + bootstrap in one response: paint now,
         // no /me or bootstrap round trip. Fall back to a refetch only
         // if the payload is missing.

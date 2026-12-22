@@ -53,7 +53,8 @@ async function waitNoText(t, timeout = 20000) {
 }
 async function visibleItems() {
   return page.evaluate(() => {
-    const rows = [...document.querySelectorAll("button")]
+    // Item rows are links to the item detail screen.
+    const rows = [...document.querySelectorAll('a[aria-label$="stock details"]')]
       .filter((b) => b.innerText.includes("Available stock"));
     return rows.map((b) => ({
       name: b.querySelector("p")?.innerText.trim() ?? "",
@@ -88,11 +89,15 @@ async function search(q) {
   await sleep(350);
 }
 async function openItem(name) {
+  // Row tap opens the item detail screen; Edit there opens the sheet.
   await search(name);
-  const row = page.locator("button", { hasText: "Available stock" })
+  const row = page.locator('a[aria-label$="stock details"]')
     .filter({ hasText: name }).first();
   await row.scrollIntoViewIfNeeded();
   await row.click();
+  await page.getByRole("button", { name: "Edit", exact: true })
+    .waitFor({ timeout: 10000 });
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByRole("heading", { name: "Edit Item", exact: true })
     .waitFor({ timeout: 10000 });
   await sleep(300);
@@ -100,6 +105,13 @@ async function openItem(name) {
 async function closeSheet() {
   await page.getByRole("button", { name: "Close", exact: true }).last().click();
   await sleep(350);
+  // If the sheet was opened from the item detail screen, go back to Items.
+  if (/\/items\/[^/?]+/.test(page.url())) {
+    await page.getByRole("link", { name: "Back", exact: true }).click();
+    await page.getByPlaceholder("Search items or barcode")
+      .waitFor({ timeout: 10000 });
+    await sleep(350);
+  }
 }
 async function summaryText() {
   return page.evaluate(() => {
@@ -252,6 +264,10 @@ try {
     await screenshot(page, "items-edit");
     await clickButton("Save Changes");
     await waitNoText("Stock summary");
+    // Saving from the detail screen's Edit sheet stays on detail; go back.
+    await page.getByRole("link", { name: "Back", exact: true }).click();
+    await page.getByPlaceholder("Search items or barcode")
+      .waitFor({ timeout: 10000 });
     await search("test item xyz");
     const items = await visibleItems();
     check("5 available becomes 10 after edit",
