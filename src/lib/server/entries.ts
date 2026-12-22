@@ -124,6 +124,9 @@ export interface CreateValidation extends ValidatedItems {
   /** First free auto number at/after the counter (skip-ahead resolved). */
   autoNext: number;
   manualDup: boolean;
+  /** Existing entry for this offline clientId, if it already synced. */
+  existingClientEntry: (EntryRow & { added_by_user_id: string | null }) | null;
+  existingClientLines: LineInput[];
 }
 
 /**
@@ -139,6 +142,8 @@ export async function validateEntryCreate(
     partyId: string | null;
     manualNumber: string | null;
     itemIds: string[];
+    /** Offline write-queue idempotency key, if the client sent one. */
+    clientId?: string | null;
   }
 ): Promise<CreateValidation> {
   const prefix = NUMBER_PREFIX[args.type];
@@ -166,8 +171,22 @@ export async function validateEntryCreate(
           select 1 from entries
            where business_id = $1 and type = $3 and number = $5
         )) as manual_dup,
-       ${itemsJsonSql(6, null)} as items`,
-    [args.businessId, args.partyId, args.type, prefix, args.manualNumber, args.itemIds]
+       ${itemsJsonSql(6, null)} as items,
+       (select row_to_json(e) from entries e where e.client_id = $7) as existing_entry,
+       (select coalesce(json_agg(json_build_object(
+                  'itemId', l.item_id, 'qty', l.qty) order by l.id), '[]'::json)
+          from entry_lines l
+          join entries e on e.id = l.entry_id
+         where e.client_id = $7) as existing_lines`,
+    [
+      args.businessId,
+      args.partyId,
+      args.type,
+      prefix,
+      args.manualNumber,
+      args.itemIds,
+      args.clientId ?? null,
+    ]
   );
   const row = rows[0] as Record<string, unknown>;
   return {
@@ -179,6 +198,11 @@ export async function validateEntryCreate(
         : Number(row.counter_next),
     autoNext: Number(row.auto_next),
     manualDup: row.manual_dup === true,
+    existingClientEntry:
+      (row.existing_entry as CreateValidation["existingClientEntry"]) ?? null,
+    existingClientLines: (
+      (row.existing_lines as { itemId: string; qty: string | number }[]) ?? []
+    ).map((l) => ({ itemId: l.itemId, qty: num(l.qty) })),
     ...itemsFromJson(row.items),
   };
 }
@@ -277,12 +301,20 @@ export function checkOversell(
     if (qty > avail + 1e-9) {
       const item = items.get(itemId);
       if (isStaff) {
+        // Staff-safe: no available quantity, in message or details.
         fail(
           409,
-          `Not enough stock of ${item?.name}. Please check the quantity or ask the owner.`
+          `Not enough stock of ${item?.name}. Please check the quantity or ask the owner.`,
+          "oversell",
+          { itemId }
         );
       }
-      fail(409, `Only ${avail} ${item?.unit ?? "Piece"} of ${item?.name} in stock.`);
+      fail(
+        409,
+        `Only ${avail} ${item?.unit ?? "Piece"} of ${item?.name} in stock.`,
+        "oversell",
+        { itemId, available: avail, requested: qty }
+      );
     }
   }
 }
@@ -296,6 +328,7 @@ export interface EntryRow {
   party_id: string | null;
   added_by: string;
   note: string;
+  client_id?: string | null;
 }
 
 export function serializeEntry(row: EntryRow, lines: LineInput[]) {

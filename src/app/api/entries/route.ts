@@ -37,7 +37,7 @@ export const POST = handle(async (req) => {
       body.businessId &&
       body.businessId !== user.assignedBusinessId
     ) {
-      fail(403, "Staff can only work in their assigned warehouse.");
+      fail(403, "Staff can only work in their assigned warehouse.", "forbidden");
     }
     businessId = user.assignedBusinessId as string;
   } else {
@@ -55,11 +55,23 @@ export const POST = handle(async (req) => {
     typeof body.number === "string" && body.number.trim()
       ? body.number.trim()
       : null;
+  // Offline write-queue idempotency key (client-generated UUID).
+  const clientId =
+    typeof body.clientId === "string" && body.clientId.trim()
+      ? body.clientId.trim()
+      : null;
+  if (clientId && clientId.length > 128) fail(400, "Client id is not valid.");
+
   let date = new Date().toISOString();
   if (typeof body.date === "string" && body.date) {
     const parsed = new Date(body.date);
     if (Number.isNaN(parsed.getTime())) fail(400, "Date is not valid.");
-    date = parsed.toISOString();
+    // Device-recorded time is kept, but absurd future dates (clock skew
+    // on a phone that queued offline) are clamped to now.
+    date =
+      parsed.getTime() > Date.now() + 24 * 60 * 60 * 1000
+        ? new Date().toISOString()
+        : parsed.toISOString();
   }
 
   // addedBy is always forced server-side; client-sent values are ignored.
@@ -69,7 +81,7 @@ export const POST = handle(async (req) => {
   // Transaction hops: begin -> advisory lock -> ONE validation query ->
   // ONE write statement (counter + entry + all lines) -> commit.
   // (Previously ~9+N sequential hops; see docs/phase4-speed-plan.md.)
-  const { entry, nextNumber } = await withTransaction(async (client) => {
+  const { entry, nextNumber, duplicate } = await withTransaction(async (client) => {
     // Serialize all entry writes for this business: counter, oversell
     // check and inserts happen atomically under this lock.
     await client.query("select pg_advisory_xact_lock(hashtext($1))", [businessId]);
@@ -80,7 +92,22 @@ export const POST = handle(async (req) => {
       partyId,
       manualNumber,
       itemIds,
+      clientId,
     });
+    // Idempotent retry: this clientId already synced -> return the
+    // existing entry unchanged (stock counted once). Scoped to the same
+    // login; another login's clientId is a plain conflict, no data leak.
+    // (Checked inside the one validation query, after the lock.)
+    if (clientId && v.existingClientEntry) {
+      if (v.existingClientEntry.added_by_user_id !== user.id) {
+        fail(409, "That entry already exists.", "duplicate");
+      }
+      return {
+        duplicate: true,
+        entry: serializeEntry(v.existingClientEntry, v.existingClientLines),
+        nextNumber: v.counterNext ?? 1,
+      };
+    }
     if (!v.businessOk) fail(400, "Business not found.");
     if (!v.partyOk) fail(400, "Party does not belong to this business.");
     requireLineItems(v, businessId, lines);
@@ -109,8 +136,8 @@ export const POST = handle(async (req) => {
        ), entry as (
          insert into entries
            (id, business_id, type, number, date, party_id, added_by,
-            added_by_user_id, note)
-         values ($4, $1, $2, $5, $6, $7, $8, $9, $10)
+            added_by_user_id, note, client_id)
+         values ($4, $1, $2, $5, $6, $7, $8, $9, $10, $13)
          returning *
        ), inserted_lines as (
          insert into entry_lines (entry_id, item_id, qty)
@@ -134,6 +161,7 @@ export const POST = handle(async (req) => {
         note,
         lines.map((l) => l.itemId),
         lines.map((l) => l.qty),
+        clientId,
       ]
     );
     const row = written.rows[0] as {
@@ -141,6 +169,7 @@ export const POST = handle(async (req) => {
       next_number: number;
     };
     return {
+      duplicate: false,
       entry: serializeEntry(row.entry, lines),
       nextNumber: Number(row.next_number),
     };
@@ -154,7 +183,8 @@ export const POST = handle(async (req) => {
       value: entry,
       entry,
       counters: { [`${businessId}:${type}`]: nextNumber },
+      duplicate,
     },
-    { status: 201 }
+    { status: duplicate ? 200 : 201 }
   );
 });

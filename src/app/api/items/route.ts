@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/server/db";
 import { requireOwner } from "@/lib/server/auth";
+import { parseLowStockThreshold } from "@/lib/server/catalog";
 import {
   fail,
   handle,
@@ -23,6 +24,7 @@ export const POST = handle(async (req) => {
   const barcode = optString(body, "barcode");
   const unit = optString(body, "unit", "Piece") || "Piece";
   const openingStock = body.openingStock === undefined ? 0 : reqNumber(body, "openingStock", "Opening stock cannot be negative.");
+  const lowStockThreshold = parseLowStockThreshold(body.lowStockThreshold, null);
 
   const item = {
     id: uid("item"),
@@ -32,6 +34,7 @@ export const POST = handle(async (req) => {
     barcode,
     unit,
     openingStock,
+    lowStockThreshold,
     createdAt: new Date().toISOString(),
     totalIn: 0,
     totalOut: 0,
@@ -39,15 +42,24 @@ export const POST = handle(async (req) => {
   };
   // One hop on the happy path: business + category ownership checked
   // inside the insert; diagnose only when nothing was inserted.
-  const inserted = await query(
-    `insert into items (id, business_id, category_id, name, barcode, unit, opening_stock, created_at)
-     select $1,$2,$3,$4,$5,$6,$7,$8
-      where exists (select 1 from businesses where id = $2)
-        and ($3::text is null or exists (
-               select 1 from categories where id = $3 and business_id = $2))
-     returning id`,
-    [item.id, businessId, categoryId, name, barcode, unit, openingStock, item.createdAt]
-  );
+  let inserted: unknown[];
+  try {
+    inserted = await query(
+      `insert into items (id, business_id, category_id, name, barcode, unit, opening_stock, low_stock_threshold, created_at)
+       select $1,$2,$3,$4,$5,$6,$7,$8,$9
+        where exists (select 1 from businesses where id = $2)
+          and ($3::text is null or exists (
+                 select 1 from categories where id = $3 and business_id = $2))
+       returning id`,
+      [item.id, businessId, categoryId, name, barcode, unit, openingStock, lowStockThreshold, item.createdAt]
+    );
+  } catch (err) {
+    // Item names are unique per business (case-insensitive index).
+    if ((err as { code?: string })?.code === "23505") {
+      fail(409, `An item named "${name}" already exists in this business.`);
+    }
+    throw err;
+  }
   if (!inserted.length) {
     const biz = await query("select id from businesses where id = $1", [businessId]);
     if (!biz.length) fail(400, "Business not found.");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import BusinessSwitcher from "@/components/BusinessSwitcher";
 import { Card, Chip, EmptyState, SearchInput } from "@/components/ui";
@@ -12,7 +12,13 @@ import {
   type RangeMode,
 } from "@/components/stock/dateRange";
 import { formatDateTime, formatQty, toDateInputValue } from "@/lib/format";
-import { itemStockSummary, summaryForRange, useStore } from "@/lib/store";
+import {
+  availableStock,
+  isLowStock,
+  itemStockSummary,
+  summaryForRange,
+  useStore,
+} from "@/lib/store";
 import { ENTRY_TYPE_LABEL } from "@/lib/types";
 
 const RANGE_MODES: { id: RangeMode; label: string }[] = [
@@ -43,13 +49,13 @@ function BrandHeader() {
   return (
     <header className="px-4 pt-5">
       <div className="flex items-center gap-2">
-        <span className="w-8 h-8 rounded-lg bg-accent text-white flex items-center justify-center">
+        <span className="w-8 h-8 rounded-lg bg-accent text-black flex items-center justify-center">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M4 8l8-4 8 4v8l-8 4-8-4Z" />
             <path d="M4 8l8 4 8-4M12 12v8" />
           </svg>
         </span>
-        <span className="text-[19px] font-bold text-ink">StockTrack</span>
+        <span className="font-serif text-[24px] font-medium text-ink">StockTrack</span>
       </div>
       <p className="text-sm font-semibold text-muted mt-5 mb-2">Your Business</p>
       <BusinessSwitcher />
@@ -62,8 +68,15 @@ export default function StockHomePage() {
     useStore();
   const [mode, setMode] = useState<RangeMode>("daily");
   const [anchor, setAnchor] = useState<Date>(() => new Date());
+  // Single-select filter: "all", a category id, "low" or "out".
   const [categoryId, setCategoryId] = useState<string>("all");
   const [search, setSearch] = useState("");
+
+  // Arriving from Reports' low/out summary line: /?filter=low|out
+  useEffect(() => {
+    const f = new URLSearchParams(window.location.search).get("filter");
+    if (f === "low" || f === "out") setCategoryId(f);
+  }, []);
 
   const businessId = state.currentBusinessId;
   const period = useMemo(() => periodFor(mode, anchor), [mode, anchor]);
@@ -82,18 +95,39 @@ export default function StockHomePage() {
   }, [categories]);
 
   // A category picked in one business must not filter the other business.
+  // "low"/"out" are business-independent and stay selected across switch.
   const effectiveCategoryId =
-    categoryId === "all" || categories.some((c) => c.id === categoryId)
+    categoryId === "all" ||
+    categoryId === "low" ||
+    categoryId === "out" ||
+    categories.some((c) => c.id === categoryId)
       ? categoryId
       : "all";
+
+  const { lowCount, outCount } = useMemo(() => {
+    let low = 0;
+    let out = 0;
+    for (const i of state.items) {
+      if (i.businessId !== businessId) continue;
+      const available = availableStock(state, i.id);
+      if (available <= 0) out += 1;
+      else if (isLowStock(i, available)) low += 1;
+    }
+    return { lowCount: low, outCount: out };
+  }, [state, businessId]);
 
   const items = useMemo(() => {
     const q = search.trim().toLowerCase();
     return state.items
       .filter((i) => i.businessId === businessId)
-      .filter(
-        (i) => effectiveCategoryId === "all" || i.categoryId === effectiveCategoryId
-      )
+      .filter((i) => {
+        if (effectiveCategoryId === "all") return true;
+        if (effectiveCategoryId === "low")
+          return isLowStock(i, availableStock(state, i.id));
+        if (effectiveCategoryId === "out")
+          return availableStock(state, i.id) <= 0;
+        return i.categoryId === effectiveCategoryId;
+      })
       .filter(
         (i) =>
           !q ||
@@ -101,7 +135,7 @@ export default function StockHomePage() {
           i.barcode.toLowerCase().includes(q)
       )
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [state.items, businessId, effectiveCategoryId, search]);
+  }, [state, businessId, effectiveCategoryId, search]);
 
   const lastUpdatedByItem = useMemo(() => {
     const map = new Map<string, string>();
@@ -138,7 +172,7 @@ export default function StockHomePage() {
         <BrandHeader />
         <div className="px-4 mt-6 space-y-5">
           <div>
-            <h1 className="text-[22px] leading-7 font-bold text-ink">
+            <h1 className="text-[30px] leading-9 font-normal text-ink">
               Hello{currentStaff ? `, ${currentStaff.name}` : ""}
             </h1>
             <p className="text-sm text-muted mt-1">
@@ -248,7 +282,7 @@ export default function StockHomePage() {
                 onClick={() => setMode(r.id)}
                 className={`flex-1 min-h-[40px] rounded-lg text-sm font-bold transition-colors ${
                   mode === r.id
-                    ? "bg-accent text-white"
+                    ? "bg-white text-black"
                     : "text-muted active:bg-paper"
                 }`}
               >
@@ -267,7 +301,7 @@ export default function StockHomePage() {
                 Net qty movement
               </p>
               <p
-                className={`text-[28px] leading-9 font-bold ${
+                className={`font-serif text-[42px] leading-[46px] font-normal ${
                   summary.netQty < 0 ? "text-danger" : "text-accent"
                 }`}
               >
@@ -289,7 +323,7 @@ export default function StockHomePage() {
               <p className="text-[12px] font-semibold uppercase tracking-wide text-faint">
                 Stock In qty
               </p>
-              <p className="text-[18px] font-bold text-ink mt-0.5">
+              <p className="font-serif text-[26px] leading-8 font-normal text-ink mt-0.5">
                 {formatQty(summary.qtyIn)}
               </p>
             </div>
@@ -297,7 +331,7 @@ export default function StockHomePage() {
               <p className="text-[12px] font-semibold uppercase tracking-wide text-faint">
                 Stock Out qty
               </p>
-              <p className="text-[18px] font-bold text-ink mt-0.5">
+              <p className="font-serif text-[26px] leading-8 font-normal text-ink mt-0.5">
                 {formatQty(summary.qtyOut)}
               </p>
             </div>
@@ -325,7 +359,7 @@ export default function StockHomePage() {
             </h2>
             <Link
               href="/items?add=1"
-              className="min-h-[44px] px-4 rounded-xl bg-ink text-white inline-flex items-center gap-1.5 text-sm font-bold active:opacity-90"
+              className="min-h-[44px] px-4 rounded-xl bg-white text-black inline-flex items-center gap-1.5 text-sm font-bold active:opacity-90"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden>
                 <path d="M12 5v14M5 12h14" />
@@ -349,6 +383,20 @@ export default function StockHomePage() {
               active={effectiveCategoryId === "all"}
               onClick={() => setCategoryId("all")}
             />
+            <Chip
+              label={lowCount > 0 ? `Low stock · ${lowCount}` : "Low stock"}
+              active={effectiveCategoryId === "low"}
+              onClick={() =>
+                setCategoryId(effectiveCategoryId === "low" ? "all" : "low")
+              }
+            />
+            <Chip
+              label={outCount > 0 ? `Out of stock · ${outCount}` : "Out of stock"}
+              active={effectiveCategoryId === "out"}
+              onClick={() =>
+                setCategoryId(effectiveCategoryId === "out" ? "all" : "out")
+              }
+            />
             {categories.map((c) => (
               <Chip
                 key={c.id}
@@ -364,9 +412,15 @@ export default function StockHomePage() {
               <EmptyState
                 title="No items found"
                 message={
-                  search.trim() || effectiveCategoryId !== "all"
-                    ? "Try a different search or category."
-                    : `No items in ${currentBusiness.name} yet. Tap Add Item to create one.`
+                  search.trim()
+                    ? "Try a different search."
+                    : effectiveCategoryId === "low"
+                      ? "No items are low on stock."
+                      : effectiveCategoryId === "out"
+                        ? "No items are out of stock."
+                        : effectiveCategoryId !== "all"
+                          ? "Try a different category."
+                          : `No items in ${currentBusiness.name} yet. Tap Add Item to create one.`
                 }
               />
             </Card>

@@ -62,7 +62,7 @@ export default function NewEntryPage() {
 function NewEntryForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { state, actions, permissions, hydrated } = useStore();
+  const { state, actions, permissions, hydrated, online } = useStore();
   const isOwner = permissions.isOwner;
 
   const businessId = isOwner
@@ -133,7 +133,12 @@ function NewEntryForm() {
     t === "store_in" ? "Stock In" : "Stock Out";
 
   const autoNumber = nextEntryNumber(state, businessId, entryType);
-  const entryNumber = numberOverride?.trim() ? numberOverride.trim() : autoNumber;
+  // Offline entries get their number from the server at sync — never guess.
+  const entryNumber = !online
+    ? "Pending"
+    : numberOverride?.trim()
+      ? numberOverride.trim()
+      : autoNumber;
 
   const party = partyId
     ? state.parties.find((p) => p.id === partyId) ?? null
@@ -224,7 +229,7 @@ function NewEntryForm() {
           </svg>
         </button>
         <div className="min-w-0">
-          <h1 className="text-[22px] leading-7 font-bold text-ink">
+          <h1 className="text-[30px] leading-9 font-normal text-ink">
             {TITLES[entryType]}
           </h1>
           <p className="text-sm text-muted truncate">
@@ -249,8 +254,8 @@ function NewEntryForm() {
                 className={`min-h-[48px] rounded-xl text-[15px] font-semibold ${
                   entryType === t
                     ? t === "store_out"
-                      ? "bg-danger text-white"
-                      : "bg-accent text-white"
+                      ? "bg-[#BE3A34] text-white"
+                      : "bg-accent text-black"
                     : "text-muted active:bg-paper"
                 }`}
               >
@@ -259,6 +264,12 @@ function NewEntryForm() {
             ))}
           </div>
           <p className="text-[13px] text-muted mt-2 px-1">{HELPERS[entryType]}</p>
+          {!online && (
+            <p className="text-[13px] text-muted mt-1 px-1">
+              You are offline. This entry will be saved on this phone and
+              synced when you are online.
+            </p>
+          )}
         </div>
 
         {/* Date, time, number */}
@@ -285,7 +296,7 @@ function NewEntryForm() {
             <span className="text-sm font-semibold text-ink">
               {NUMBER_LABEL[entryType]}
             </span>
-            {editingNumber && isOwner ? (
+            {editingNumber && isOwner && online ? (
               <span className="flex items-center gap-2">
                 <input
                   value={numberOverride ?? autoNumber}
@@ -306,7 +317,7 @@ function NewEntryForm() {
             ) : (
               <span className="flex items-center gap-1">
                 <span className="text-[15px] font-bold text-ink">{entryNumber}</span>
-                {isOwner && (
+                {isOwner && online && (
                   <button
                     onClick={() => {
                       setNumberOverride((prev) => prev ?? autoNumber);

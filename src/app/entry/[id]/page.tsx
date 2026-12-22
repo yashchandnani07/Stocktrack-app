@@ -50,7 +50,7 @@ function BackLink() {
 function EntryDetail({ id }: { id: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { state, actions, permissions, currentStaff, hydrated } = useStore();
+  const { state, actions, permissions, currentStaff, hydrated, online } = useStore();
   const [slipMode, setSlipMode] = useState(
     () => searchParams.get("slip") === "1"
   );
@@ -185,7 +185,7 @@ function EntryDetail({ id }: { id: string }) {
 
       <div className="flex items-start justify-between gap-3 mt-1">
         <div>
-          <h1 className="text-[22px] leading-7 font-bold text-ink">
+          <h1 className="text-[30px] leading-9 font-normal text-ink">
             {ENTRY_TYPE_LABEL[entry.type]} · {entry.number}
           </h1>
           <p className="text-sm text-muted mt-0.5">
@@ -290,16 +290,22 @@ function EntryDetail({ id }: { id: string }) {
 
             {isOwner && (
               <>
-                <Button onClick={() => setEditing(true)} className="w-full">
+                <Button onClick={() => setEditing(true)} disabled={!online} className="w-full">
                   Edit entry
                 </Button>
                 <button
                   type="button"
+                  disabled={!online}
                   onClick={() => setConfirmDelete(true)}
                   className="w-full min-h-[48px] rounded-xl border border-danger/40 bg-card text-danger font-semibold text-[15px] active:bg-danger-soft"
                 >
                   Delete entry
                 </button>
+                {!online && (
+                  <p className="text-[13px] text-muted">
+                    Needs internet to make changes.
+                  </p>
+                )}
               </>
             )}
           </div>

@@ -25,7 +25,7 @@ export default function PartySheet({
   selectedId: string | null;
   onSelect: (partyId: string | null) => void;
 }) {
-  const { state, actions, permissions } = useStore();
+  const { state, actions, permissions, online } = useStore();
   const [search, setSearch] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState("");
@@ -106,7 +106,7 @@ export default function PartySheet({
                 <span className="block text-[15px] font-semibold text-ink truncate">
                   {party.name}
                 </span>
-                {permissions.isOwner && party.phone && (
+                {permissions.isOwner && online && party.phone && (
                   <span className="block text-[13px] text-muted">
                     {party.phone}
                   </span>

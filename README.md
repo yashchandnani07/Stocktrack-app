@@ -52,8 +52,22 @@ Bottom navigation: **Party · Entries · Stock · Items · Settings**.
   sheet, category sheet with counts, item picker with available stock and
   quantity entry, auto entry numbers (IN19, OUT3297). Overselling is blocked.
 - **Items & Categories** — item list with available stock, add/edit/delete
-  items (name, category, unit, barcode, opening stock; delete blocked if
-  used in past entries), manage categories.
+  items (name, category, unit, barcode, opening stock, optional low-stock
+  alert threshold; delete blocked if used in past entries), manage
+  categories, and **CSV bulk import** (owner only; preview with problem
+  rows, sample file at `/sample-items.csv`, duplicate update/skip modes).
+  Items at/below their threshold show **Low** chips (Stock home filter +
+  Reports summary link); zero stock shows **Out**. Item cards on Stock
+  home are view-only — Stock In/Out starts from the big buttons / Entries.
+- **Offline write-queue** — Stock In/Out entries made offline (or dropped
+  mid-save) are saved on the phone (IndexedDB outbox, per login) and sync
+  automatically when back online, with client-UUID idempotency so stock is
+  never double-counted. Overselling or permission failures park as
+  "Needs attention" in Entries (edit quantity or discard). The app shell
+  is precached by a service worker; API data is never SW-cached.
+- **Dark Finora UI** — near-black background (#0A0A0C), #16161A cards with
+  hairline borders, Fraunces serif headings + Inter body, white pill
+  buttons, dark bottom nav. No glow/gradients.
 - **Party** — plain name/phone reference (who stock came from / went to),
   Stock In/Out quantity totals per party, party detail with their entries
   and quick Stock In / Stock Out actions. No balances.
@@ -96,7 +110,8 @@ schema (which the seed script does) is the whole migration.
 API: `POST /api/auth/login|logout`, `GET /api/auth/me`,
 `GET /api/bootstrap` (role-filtered full state — staff get only their
 assigned business, no stock quantities/phones, only their own entries),
-and owner-only CRUD for categories/items/parties/staff plus entry
+owner-only CSV import (`POST /api/items/import`), and owner-only CRUD for
+categories/items/parties/staff plus entry
 create/edit/delete (staff may create store_in/store_out in their assigned
 warehouse only; `addedBy` is forced server-side). No API payload carries
 price/rate/amount fields for either role.

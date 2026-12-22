@@ -57,7 +57,7 @@ async function ownerBootstrap(user: AuthUser) {
       query<CategoryRow>("select id, business_id, name from categories order by name"),
       query<Record<string, unknown>>(
         `select i.id, i.business_id, i.category_id, i.name, i.barcode, i.unit,
-                i.opening_stock,
+                i.opening_stock, i.low_stock_threshold,
                 coalesce(sum(case when e.type = 'store_in' then l.qty end), 0) as total_in,
                 coalesce(sum(case when e.type = 'store_out' then l.qty end), 0) as total_out
            from items i
@@ -102,6 +102,10 @@ async function ownerBootstrap(user: AuthUser) {
         barcode: i.barcode as string,
         unit: i.unit as string,
         openingStock,
+        lowStockThreshold:
+          i.low_stock_threshold === null || i.low_stock_threshold === undefined
+            ? null
+            : num(i.low_stock_threshold),
         totalIn,
         totalOut,
         availableStock: Math.round((openingStock + totalIn - totalOut) * 100) / 100,

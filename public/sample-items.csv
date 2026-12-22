@@ -1,0 +1,4 @@
+name,category,unit,opening_stock,barcode,low_stock_threshold
+Sample Metal Car,Metal,Piece,25,8901002001,5
+Sample Figure Hero,Figures,Piece,12,8901002002,3
+Sample Teddy Small,Dnsh toys,Piece,40,,10

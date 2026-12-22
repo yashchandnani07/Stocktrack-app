@@ -13,3 +13,5 @@ screenshots/
 node_modules
 
 tests/logs/
+
+hidden-tools/

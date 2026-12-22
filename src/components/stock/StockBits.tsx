@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Card } from "@/components/ui";
 import { formatDate, formatQty } from "@/lib/format";
 import type { Item } from "@/lib/types";
-import type { ItemStockSummary } from "@/lib/store";
+import { isLowStock, type ItemStockSummary } from "@/lib/store";
 
 /** Big Stock In (green) / Stock Out (red) pair, used by owner and staff. */
 export function BigStockActions({ tall = false }: { tall?: boolean }) {
@@ -13,7 +13,7 @@ export function BigStockActions({ tall = false }: { tall?: boolean }) {
     <div className="grid grid-cols-2 gap-3">
       <Link
         href="/entry/new?type=store_in"
-        className={`${h} rounded-card bg-accent text-white flex items-center justify-center gap-2 text-[17px] font-bold active:bg-accent-dark`}
+        className={`${h} rounded-card bg-accent text-black flex items-center justify-center gap-2 text-[17px] font-bold active:bg-accent-dark`}
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M12 4v13M6 11l6 6 6-6" />
@@ -23,7 +23,7 @@ export function BigStockActions({ tall = false }: { tall?: boolean }) {
       </Link>
       <Link
         href="/entry/new?type=store_out"
-        className={`${h} rounded-card bg-danger text-white flex items-center justify-center gap-2 text-[17px] font-bold active:opacity-90`}
+        className={`${h} rounded-card bg-[#BE3A34] text-white flex items-center justify-center gap-2 text-[17px] font-bold active:opacity-90`}
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M12 20V7M6 13l6-6 6 6" />
@@ -41,7 +41,7 @@ function Stat({ label, value }: { label: string; value: string }) {
       <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
         {label}
       </p>
-      <p className="text-[15px] font-bold text-ink mt-0.5 truncate">{value}</p>
+      <p className="font-serif text-[19px] font-normal text-ink mt-0.5 truncate">{value}</p>
     </div>
   );
 }
@@ -58,6 +58,7 @@ export function ItemCard({
   lastUpdated: string | null;
 }) {
   const out = summary.available <= 0;
+  const low = isLowStock(item, summary.available);
   const meta = [categoryName, item.barcode ? `Barcode ${item.barcode}` : null]
     .filter(Boolean)
     .join(" · ");
@@ -66,10 +67,19 @@ export function ItemCard({
     <Card className="p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[16px] font-bold text-ink leading-snug break-words">
+          <p className="text-[17px] font-semibold text-ink leading-snug break-words">
             {item.name}
           </p>
           {meta && <p className="text-[13px] text-muted mt-0.5">{meta}</p>}
+          {(out || low) && (
+            <span
+              className={`mt-1.5 inline-flex items-center min-h-[24px] px-2.5 rounded-full text-xs font-bold ${
+                out ? "bg-danger-soft text-danger" : "bg-amber-soft text-amber"
+              }`}
+            >
+              {out ? "Out" : "Low"}
+            </span>
+          )}
           {lastUpdated && (
             <p className="text-[12px] text-faint mt-0.5">
               Updated {formatDate(lastUpdated)}
@@ -78,14 +88,18 @@ export function ItemCard({
         </div>
         <div className="shrink-0 text-right">
           <p
-            className={`text-[24px] leading-7 font-bold ${
-              out ? "text-danger" : "text-ink"
+            className={`font-serif text-[32px] leading-9 font-normal ${
+              out ? "text-danger" : low ? "text-amber" : "text-ink"
             }`}
           >
             {formatQty(summary.available)}
           </p>
           <p className="text-[12px] font-semibold text-muted">
-            {out ? "Out of stock" : `Available · ${item.unit}`}
+            {out
+              ? "Out of stock"
+              : low
+                ? `Available · ${item.unit} · low`
+                : `Available · ${item.unit}`}
           </p>
         </div>
       </div>

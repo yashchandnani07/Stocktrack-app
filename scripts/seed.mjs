@@ -80,19 +80,19 @@ const categories = [
 const items = [
   { id: "item-panda", businessId: "biz-gd", categoryId: "cat-figures", name: "12panda gks242", barcode: "8901001001", unit: "Piece", openingStock: 0, createdAt: daysAgo(129) },
   { id: "item-a", businessId: "biz-gd", categoryId: "cat-bb", name: "A", barcode: "", unit: "Piece", openingStock: 89.9, createdAt: daysAgo(120) },
-  { id: "item-bamerica", businessId: "biz-gd", categoryId: "cat-bh", name: "Bamerica", barcode: "8901001002", unit: "Piece", openingStock: 5, createdAt: daysAgo(110) },
+  { id: "item-bamerica", businessId: "biz-gd", categoryId: "cat-bh", name: "Bamerica", barcode: "8901001002", unit: "Piece", openingStock: 5, lowStockThreshold: 5, createdAt: daysAgo(110) },
   { id: "item-banya", businessId: "biz-gd", categoryId: "cat-bh", name: "Banya", barcode: "", unit: "Piece", openingStock: 0, createdAt: daysAgo(105) },
   { id: "item-bhatman", businessId: "biz-gd", categoryId: "cat-figures", name: "Bhatman", barcode: "8901001003", unit: "Piece", openingStock: 24, createdAt: daysAgo(100) },
   { id: "item-tmetal-car", businessId: "biz-gd", categoryId: "cat-metal", name: "tmetal car 350", barcode: "8901001004", unit: "Piece", openingStock: 14, createdAt: daysAgo(95) },
   { id: "item-metal-bike", businessId: "biz-gd", categoryId: "cat-metal", name: "metal bike 220", barcode: "8901001005", unit: "Piece", openingStock: 31, createdAt: daysAgo(90) },
   { id: "item-hunter-gun", businessId: "biz-gd", categoryId: "cat-hunter", name: "hunter gun big", barcode: "", unit: "Piece", openingStock: 18, createdAt: daysAgo(88) },
-  { id: "item-hunter-knife", businessId: "biz-gd", categoryId: "cat-hunter", name: "hunter knife set", barcode: "", unit: "Piece", openingStock: 9, createdAt: daysAgo(86) },
+  { id: "item-hunter-knife", businessId: "biz-gd", categoryId: "cat-hunter", name: "hunter knife set", barcode: "", unit: "Piece", openingStock: 9, lowStockThreshold: 10, createdAt: daysAgo(86) },
   { id: "item-kgn-robot", businessId: "biz-gd", categoryId: "cat-kgn", name: "kgn robot dance", barcode: "8901001006", unit: "Piece", openingStock: 42, createdAt: daysAgo(84) },
   { id: "item-dnsh-teddy", businessId: "biz-gd", categoryId: "cat-dnsh", name: "dnsh teddy small", barcode: "", unit: "Piece", openingStock: 16, createdAt: daysAgo(80) },
   { id: "item-bgd-lamp", businessId: "biz-gd", categoryId: "cat-bgd", name: "bgd lamp table", barcode: "", unit: "Piece", openingStock: 7, createdAt: daysAgo(78) },
-  { id: "item-bk-clock", businessId: "biz-gd", categoryId: "cat-bk", name: "bk wall clock", barcode: "", unit: "Piece", openingStock: 11, createdAt: daysAgo(75) },
+  { id: "item-bk-clock", businessId: "biz-gd", categoryId: "cat-bk", name: "bk wall clock", barcode: "", unit: "Piece", openingStock: 11, lowStockThreshold: 15, createdAt: daysAgo(75) },
   { id: "item-figure-hero", businessId: "biz-gd", categoryId: "cat-figures", name: "figure hero 12 inch", barcode: "8901001007", unit: "Piece", openingStock: 27, createdAt: daysAgo(70) },
-  { id: "item-metal-plane", businessId: "biz-gd", categoryId: "cat-metal", name: "metal plane silver", barcode: "", unit: "Piece", openingStock: 6, createdAt: daysAgo(65) },
+  { id: "item-metal-plane", businessId: "biz-gd", categoryId: "cat-metal", name: "metal plane silver", barcode: "", unit: "Piece", openingStock: 6, lowStockThreshold: 10, createdAt: daysAgo(65) },
   { id: "item-glow-star", businessId: "biz-glow", categoryId: "cat-glow-figures", name: "glow star figure", barcode: "8902001001", unit: "Piece", openingStock: 20, createdAt: daysAgo(60) },
   { id: "item-glow-car", businessId: "biz-glow", categoryId: "cat-glow-metal", name: "glow metal car", barcode: "", unit: "Piece", openingStock: 13, createdAt: daysAgo(58) },
 ];
@@ -184,12 +184,14 @@ try {
   }
   for (const i of items) {
     await client.query(
-      `insert into items (id, business_id, category_id, name, barcode, unit, opening_stock, created_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8)
+      `insert into items (id, business_id, category_id, name, barcode, unit, opening_stock, low_stock_threshold, created_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
        on conflict (id) do update set business_id=excluded.business_id, category_id=excluded.category_id,
          name=excluded.name, barcode=excluded.barcode, unit=excluded.unit,
-         opening_stock=excluded.opening_stock, created_at=excluded.created_at`,
-      [i.id, i.businessId, i.categoryId, i.name, i.barcode, i.unit, i.openingStock, i.createdAt]
+         opening_stock=excluded.opening_stock,
+         low_stock_threshold=excluded.low_stock_threshold,
+         created_at=excluded.created_at`,
+      [i.id, i.businessId, i.categoryId, i.name, i.barcode, i.unit, i.openingStock, i.lowStockThreshold ?? null, i.createdAt]
     );
   }
   for (const p of parties) {

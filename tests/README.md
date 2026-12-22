@@ -3,7 +3,7 @@
 ```bash
 export TEST_OWNER_ID=<owner login id>  TEST_OWNER_PASSWORD=<...>
 export TEST_STAFF_ID=<staff login id>  TEST_STAFF_PASSWORD=<...>
-node tests/run-all.mjs              # all 7 suites, concurrency 3
+node tests/run-all.mjs              # all 10 suites, concurrency 3
 node tests/run-all.mjs login items  # subset
 node tests/run-all.mjs --concurrency 2 --keep-dbs
 ```

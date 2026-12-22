@@ -17,7 +17,7 @@ import { formatDate, formatQty } from "@/lib/format";
 import { useStore } from "@/lib/store";
 
 export default function PartyPage() {
-  const { state, actions, permissions, currentBusiness, hydrated } = useStore();
+  const { state, actions, permissions, currentBusiness, hydrated, online } = useStore();
   const [query, setQuery] = useState("");
   const [addOpen, setAddOpen] = useState(false);
 
@@ -42,7 +42,7 @@ export default function PartyPage() {
         title="Party"
         subtitle={`${parties.length} ${parties.length === 1 ? "party" : "parties"} · ${currentBusiness.name}`}
         right={
-          <Button onClick={() => setAddOpen(true)} className="shrink-0">
+          <Button onClick={() => setAddOpen(true)} disabled={!online} className="shrink-0">
             <svg
               width="18"
               height="18"
@@ -63,6 +63,10 @@ export default function PartyPage() {
       <div className="px-4 space-y-3">
         <BusinessSwitcher />
 
+        {!online && (
+          <p className="text-[13px] text-muted">Needs internet to make changes.</p>
+        )}
+
         <SearchInput
           value={query}
           onChange={setQuery}
@@ -76,7 +80,7 @@ export default function PartyPage() {
               message={`Add parties in ${currentBusiness.name} to note who stock came from or went to on entries.`}
             />
             <div className="px-5 pb-5 -mt-6">
-              <Button onClick={() => setAddOpen(true)} className="w-full">
+              <Button onClick={() => setAddOpen(true)} disabled={!online} className="w-full">
                 Add Party
               </Button>
             </div>

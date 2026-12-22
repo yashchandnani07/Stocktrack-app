@@ -4,18 +4,21 @@ Stack: Next.js 15 App Router, TypeScript, Tailwind 3. All pages are client compo
 (`"use client"`). Import alias `@/` → `src/`.
 
 ## Store API (`@/lib/store`)
-`const { state, actions, permissions, currentBusiness, currentStaff, hydrated } = useStore();`
+`const { state, actions, permissions, currentBusiness, currentStaff, hydrated, online, usingCache, lastSyncAt, outbox, syncing, syncNow, toast, dismissToast } = useStore();`
 
 State shape: see `@/lib/types` (AppState). Data persists in localStorage automatically.
 
 Actions (all return `{ok:true, value?}` or `{ok:false, error}` — always surface `error` to the user):
 - `setBusiness(id)`, `setSession(role, staffId?)`
 - `addCategory(name)`, `renameCategory(id, name)`, `deleteCategory(id)`
-- `addItem({categoryId, name, barcode, unit, openingStock})`,
+- `addItem({categoryId, name, barcode, unit, openingStock, lowStockThreshold})`,
+  `importItems(rows, duplicateMode)` (CSV bulk import, owner only),
   `updateItem(id, patch)`, `deleteItem(id)`
 - `addParty({name, phone})`, `updateParty(id, patch)`, `deleteParty(id)`
 - `addStaff({name, phone})`, `updateStaff(id, patch)`, `removeStaff(id)`
 - `addEntry({type, partyId, lines:[{itemId, qty}], date?, note?, number?})`
+  (queues offline in IndexedDB when offline; syncs with clientId idempotency),
+  `discardQueuedEntry(clientId)`, `updateQueuedEntryQty(clientId, lines)`
 - `updateEntry(id, {partyId?, lines?, date?, note?, type?})`, `deleteEntry(id)`
 - `resetDemoData()`
 
@@ -27,7 +30,8 @@ item lines via the same item picker as new entry (one line per item —
 picking an existing item merges into its quantity).
 
 Selectors (pure, import from `@/lib/store`):
-- `availableStock(state, itemId)`, `itemStockSummary(state, itemId)` → {opening, totalIn, totalOut, available}
+- `availableStock(state, itemId)`, `itemStockSummary(state, itemId)` → {opening, totalIn, totalOut, available},
+  `isLowStock(item, available)`, `isOutOfStock(available)`
 - `entryQtyTotal(entry)`, `categoryItemCount(state, categoryId)`
 - `summaryForRange(state, businessId, from, to)` → {qtyIn, qtyOut, netQty, inEntries, outEntries}
 - `nextEntryNumber(state, businessId, type)` → "IN19" / "OUT3297" etc.
@@ -47,9 +51,11 @@ Formatting: `@/lib/format` → `formatQty`, `formatDate`, `formatDateTime`, `mon
 Sheet (bottom sheet), EmptyState, ErrorBanner, PageHeader`.
 `@/components/BusinessSwitcher` — GD/Glow pills (locked for staff).
 
-Design rules (strict): white/off-white (`bg-paper`, `bg-card`), ink text, ONE accent
-(`accent` deep green), `danger` red only for Stock Out/destructive, borders `border-line`,
-rounded-card. NO gradients, NO purple/blue, NO emoji icons (inline SVG only), NO glassmorphism.
+Design rules (strict, dark Finora): near-black `bg-paper` (#0A0A0C), `bg-card`
+(#16161A) cards, hairline `border-line`, ink text, Fraunces serif headings +
+Inter body, white pill primary buttons, Finora chips, dark bottom nav.
+`accent` green for Stock In, `danger` red only for Stock Out/destructive.
+NO glow, NO gradients, NO purple/blue, NO emoji icons (inline SVG only).
 Big tap targets (min 44px), phone-first, `px-4` page padding, content max-w-3xl already in layout.
 Bottom nav already rendered by layout — do not add another.
 

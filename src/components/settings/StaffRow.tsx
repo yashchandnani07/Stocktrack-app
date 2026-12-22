@@ -43,7 +43,7 @@ export default function StaffRow({
         <span
           aria-hidden="true"
           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
-            isOwner ? "bg-ink text-white" : "bg-accent-soft text-accent"
+            isOwner ? "bg-white text-black" : "bg-accent-soft text-accent"
           }`}
         >
           {initials(member.name)}

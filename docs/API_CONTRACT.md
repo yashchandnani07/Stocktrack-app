@@ -30,8 +30,10 @@ NEVER print/log/commit credential values. DB creds only from `.env.local`.
   user:{id, role, staffId, displayName} }
 ```
 - Owner: everything, all businesses. Items include `availableStock`, `totalIn`,
-  `totalOut` computed server-side. Entry lines are `{itemId, qty}`.
-- Staff: only assigned business; items WITHOUT stock fields (id, businessId,
+  `totalOut` computed server-side, plus `lowStockThreshold` (number or null;
+  low = 0 < availableStock <= threshold, out = availableStock <= 0).
+  Entry lines are `{itemId, qty}`.
+- Staff: only assigned business; items WITHOUT stock/threshold fields (id, businessId,
   categoryId, name, barcode, unit only); categories of that business (no counts
   needed client-side); parties id+name only; staff list = only self (id,name,role,
   businessId); entries = own only (addedBy = their name), lines `{itemId, qty}`;
@@ -44,10 +46,28 @@ NEVER print/log/commit credential values. DB creds only from `.env.local`.
 ## Mutations (all server-side permission-checked; staff violations → 403)
 - Categories: `POST /api/categories` {businessId,name} · `PATCH /api/categories/[id]` {name} · `DELETE /api/categories/[id]` (owner only)
 - Items: `POST /api/items` · `PATCH /api/items/[id]` · `DELETE /api/items/[id]`
-  (owner only; delete blocked 409 if item used in entries)
+  (owner only; delete blocked 409 if item used in entries). Item names are
+  unique per business (case-insensitive index) — duplicate create/rename →
+  409 `An item named "…" already exists in this business.`
+  Both accept optional `lowStockThreshold` (number >= 0, or null/"" for no
+  alert; PATCH omitting it keeps the existing value).
+- CSV import: `POST /api/items/import` (owner only; staff -> 403)
+  `{businessId, duplicateMode: "update"|"skip", rows: [...]}`. Rows are
+  parsed client-side (`src/lib/csv.ts`, papaparse) for preview and
+  re-validated server-side with the same rules; cap 2,000 rows (2 MB file
+  cap client-side). Columns: name (required), category (auto-created,
+  case-insensitive reuse), unit, opening_stock, barcode,
+  low_stock_threshold — pure inventory, no price columns (unknown/price
+  columns in a file are ignored). Duplicate match: barcode, else
+  case-insensitive name; update overwrites category/unit/barcode/threshold
+  but opening_stock only when the item has no entries (else kept, counted
+  as `stockKept`). One transaction, all-or-nothing. Response:
+  `{ok, created, updated, skipped, stockKept, categoriesCreated,
+  categoryNames, issues: [{rowNumber, reason}]}`.
+  Sample file: `GET /sample-items.csv`.
 - Parties: `POST /api/parties` · `PATCH /api/parties/[id]` · `DELETE /api/parties/[id]` (owner only)
 - Staff: `POST /api/staff` {name,phone} · `PATCH /api/staff/[id]` {name?,phone?,role?,businessId?} · `DELETE /api/staff/[id]` (owner only; cannot delete owner row / self)
-- Entries: `POST /api/entries` {businessId,type,partyId,lines:[{itemId,qty}],date?,note?,number?}
+- Entries: `POST /api/entries` {businessId,type,partyId,lines:[{itemId,qty}],date?,note?,number?,clientId?}
   · `PATCH /api/entries/[id]` (owner only; full line set — added lines are
   accepted and stock/oversell checks cover them) · `DELETE /api/entries/[id]`
   (owner only). Any other `type` value → 400.
@@ -57,7 +77,15 @@ NEVER print/log/commit credential values. DB creds only from `.env.local`.
   - Owner addedBy forced to "Owner". Client-sent addedBy always ignored.
   - Transactional: counter increment + entry + lines + oversell/negative-stock
     check in ONE transaction (advisory xact lock per business). Oversell → 409
-    with staff-safe message (no available qty leaked to staff; owner may see qty).
+    `{error, code:"oversell", details}` with staff-safe message (no available
+    qty leaked to staff, in message or details; owner may see qty).
+    Staff wrong-warehouse → 403 `code:"forbidden"`.
+  - Offline idempotency: optional `clientId` (client UUID, <=128 chars) is
+    stored on the entry (`entries.client_id`, partial unique index).
+    Re-submitting the same clientId from the same login returns the existing
+    entry with 200 + `duplicate:true` (stock counted once); another login's
+    clientId → 409 `code:"duplicate"`, no data leaked. Device-recorded dates
+    more than 24h in the future are clamped to now.
   - Manual number override: validate uniqueness (business,type,number) → 409 on dup.
   - Edit/delete (owner): recompute stock effect; block if result drives any item negative → 409.
 - No reset-demo endpoint in production. Test reset = seed script only.
@@ -96,9 +124,17 @@ dedicated test schema — builder documents chosen approach in README.
   cleared on logout/401/different user). Mutations patch state optimistically
   and reconcile with the returned entity — no bootstrap refetch; exact
   rollback on failure, background resync on 409. Entry create also returns
-  `counters` for exact next-number patching. An app-shell service worker
-  (public/sw.js) caches static shell only, never /api/*.
+  `counters` for exact next-number patching.
+- Offline write-queue (Phase 3): Stock In/Out entries created offline (or
+  dropped mid-save) queue in IndexedDB (`stocktrack-offline`, outbox store,
+  namespaced per login, pure-inventory payloads only) and sync FIFO on
+  launch/online/foreground/Background Sync with their clientId; 409/403/400
+  parks the record as needs-attention (edit qty / discard in Entries).
+  The service worker (public/sw.js) precaches the app shell routes +
+  static assets, never caches /api/*, and flushes the outbox on Background
+  Sync for the signed-in user only. The last permission-filtered bootstrap
+  is also cached in IndexedDB for offline opening. Dark Finora UI tokens
+  (#0A0A0C bg, #16161A cards, Fraunces + Inter, white pill buttons).
 - Remove View-as switcher entirely (production correctness). Settings shows
   logged-in user + Log out. Business switcher owner-only (staff locked).
 - Loading state on first bootstrap; error state with Retry if API unreachable.
-  Login screen visually unchanged. No UI redesign.

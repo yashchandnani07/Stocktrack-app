@@ -212,8 +212,9 @@ try {
     await page.getByPlaceholder("Barcode number").fill("999000111");
     const nums = page.locator('input[type="number"]');
     const formText = await bodyText();
-    check("4 form quantity-only: one number input (opening stock), no money fields",
-      (await nums.count()) === 1 && formText.includes("Opening stock") &&
+    check("4 form quantity-only: opening stock + low-stock threshold inputs, no money fields",
+      (await nums.count()) === 2 && formText.includes("Opening stock") &&
+        formText.includes("Low stock alert at") &&
         formText.includes("Unit") && noMoney(formText),
       `count=${await nums.count()}`);
     await nums.nth(0).fill("7");
@@ -244,8 +245,8 @@ try {
       /7[\s|]*Opening/.test(s) && /0[\s|]*Total In/.test(s) &&
       /0[\s|]*Total Out/.test(s) && /7[\s|]*Available/.test(s), s);
     const nums = page.locator('input[type="number"]');
-    check("5 opening prefilled 7, single qty input, no money terms in sheet",
-      (await nums.count()) === 1 &&
+    check("5 opening prefilled 7, qty+threshold inputs, no money terms in sheet",
+      (await nums.count()) === 2 &&
       (await nums.nth(0).inputValue()) === "7" && noMoney(await bodyText()));
     await nums.nth(0).fill("10");
     await screenshot(page, "items-edit");

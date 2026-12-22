@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { query, withTransaction } from "@/lib/server/db";
 import { requireOwner } from "@/lib/server/auth";
-import { validateCategory } from "@/lib/server/catalog";
+import { parseLowStockThreshold, validateCategory } from "@/lib/server/catalog";
 import { fail, handle, iso, num, readBody } from "@/lib/server/http";
 import { availableStockMap } from "@/lib/server/entries";
 
@@ -15,6 +15,7 @@ interface ItemDbRow {
   barcode: string;
   unit: string;
   opening_stock: string;
+  low_stock_threshold: string | null;
   created_at: string | Date;
 }
 
@@ -27,6 +28,8 @@ function serialize(i: ItemDbRow) {
     barcode: i.barcode,
     unit: i.unit,
     openingStock: num(i.opening_stock),
+    lowStockThreshold:
+      i.low_stock_threshold === null ? null : num(i.low_stock_threshold),
     createdAt: iso(i.created_at),
   };
 }
@@ -72,10 +75,18 @@ export const PATCH = handle(async (req, { params }) => {
     return n;
   };
   const openingStock = numeric("openingStock", existing.opening_stock, "Opening stock");
+  const lowStockThreshold = parseLowStockThreshold(
+    body.lowStockThreshold,
+    existing.low_stock_threshold === null
+      ? null
+      : num(existing.low_stock_threshold)
+  );
 
   await validateCategory(categoryId as string | null, existing.business_id);
 
-  const updated = await withTransaction(async (client) => {
+  let updated: ItemDbRow;
+  try {
+    updated = await withTransaction(async (client) => {
     await client.query("select pg_advisory_xact_lock(hashtext($1))", [
       existing.business_id,
     ]);
@@ -92,12 +103,19 @@ export const PATCH = handle(async (req, { params }) => {
     }
     const { rows: updatedRows } = await client.query(
       `update items set name=$1, category_id=$2, barcode=$3, unit=$4,
-              opening_stock=$5
-        where id=$6 returning *`,
-      [name, categoryId, barcode, unit, openingStock, id]
+              opening_stock=$5, low_stock_threshold=$6
+        where id=$7 returning *`,
+      [name, categoryId, barcode, unit, openingStock, lowStockThreshold, id]
     );
     return updatedRows[0] as ItemDbRow;
-  });
+    });
+  } catch (err) {
+    // Item names are unique per business (case-insensitive index).
+    if ((err as { code?: string })?.code === "23505") {
+      fail(409, `An item named "${name}" already exists in this business.`);
+    }
+    throw err;
+  }
 
   const item = serialize(updated);
   return NextResponse.json({ ok: true, value: item, item });

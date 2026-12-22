@@ -1,99 +1,290 @@
-/*
- * StockTrack app-shell service worker (Phase 4 speed).
+/* StockTrack service worker — offline write-queue (Phase 3, Option A).
  *
- * Owns ONLY the static shell: HTML, /_next/static assets, manifest,
- * icon. It NEVER caches /api/* responses — authenticated data caching
- * is the client store's snapshot cache (src/lib/store.tsx), with its
- * per-user namespacing and logout/401 clearing. Keeping data out of
- * the SW means logout can never leave API data behind in Cache Storage.
- *
- * Phase 3 (offline) integration point: extend this worker for any
- * offline behaviour; do not register a second one.
+ * Hand-rolled, versioned caches:
+ *   shell  precached app routes + manifest/icon
+ *   static runtime cache for /_next/static/* (hashed, cache-first)
+ * Navigations are network-first with cache fallback, so the app opens
+ * offline after a first visit. API requests are NEVER cached (bootstrap
+ * data lives in IndexedDB, permission-filtered per user; POSTs always go
+ * to the network). Bump CACHE_VERSION on deploy changes that must drop
+ * old shells; the page shows "Update available — tap to reload" and only
+ * then posts SKIP_WAITING, so a swap never happens mid-entry. The outbox
+ * lives in IndexedDB and is untouched by cache updates.
  */
-const CACHE = "stocktrack-shell-v1";
-const PRECACHE = ["/", "/manifest.json", "/icon.svg"];
+const CACHE_VERSION = "v2";
+const SHELL_CACHE = `stocktrack-shell-${CACHE_VERSION}`;
+const STATIC_CACHE = `stocktrack-static-${CACHE_VERSION}`;
+const SHELL_URLS = [
+  "/",
+  "/entry",
+  "/entry/new",
+  "/items",
+  "/party",
+  "/settings",
+  "/reports",
+  "/manifest.json",
+  "/icon.svg",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(PRECACHE))
-      .catch(() => {})
-      .then(() => self.skipWaiting())
+      .open(SHELL_CACHE)
+      .then((cache) => cache.addAll(SHELL_URLS))
+      .catch(() => {
+        /* A route failing to precache must not block install; runtime
+           caching will fill the shell on first online visits. */
+      })
   );
+  // No skipWaiting here: updates wait for the user's tap (see message
+  // handler). First install activates immediately (no prior controller).
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
-      )
-      .then(() => self.clients.claim())
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter(
+            (k) =>
+              k.startsWith("stocktrack-") &&
+              k !== SHELL_CACHE &&
+              k !== STATIC_CACHE
+          )
+          .map((k) => caches.delete(k))
+      );
+      await self.clients.claim();
+    })()
   );
 });
 
-self.addEventListener("fetch", (event) => {
-  const { request } = event;
-  if (request.method !== "GET") return;
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-  // Authenticated API: network only, never cached.
-  if (url.pathname.startsWith("/api/")) return;
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
 
-  // Hashed build assets are immutable: cache-first.
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // API: network only, never cached. Offline failures surface to the app,
+  // which queues stock in/out entries in IndexedDB instead.
+  if (url.pathname.startsWith("/api/")) return;
+  if (req.method !== "GET") return;
+
+  // Hashed build assets: cache-first.
   if (url.pathname.startsWith("/_next/static/")) {
     event.respondWith(
-      caches.match(request).then(
-        (hit) =>
-          hit ||
-          fetch(request).then((res) => {
-            if (res.ok) {
-              const copy = res.clone();
-              caches.open(CACHE).then((cache) => cache.put(request, copy));
-            }
-            return res;
-          })
-      )
+      caches.open(STATIC_CACHE).then(async (cache) => {
+        const hit = await cache.match(req);
+        if (hit) return hit;
+        const res = await fetch(req);
+        if (res.ok) cache.put(req, res.clone());
+        return res;
+      })
     );
     return;
   }
 
-  // Navigations: network-first (fresh shell after deploys), falling
-  // back to the cached shell when offline/slow network fails. The
-  // HTML is a data-free shell; data comes from the store snapshot.
-  if (request.mode === "navigate") {
+  // Next.js RSC payloads (client-side navigation): network-first, cache
+  // fallback so in-app navigation keeps working offline instead of
+  // falling back to full-page reloads.
+  if (url.searchParams.has("_rsc")) {
     event.respondWith(
-      fetch(request)
-        .then((res) => {
+      (async () => {
+        const cache = await caches.open(SHELL_CACHE);
+        try {
+          const res = await fetch(req);
+          if (res.ok) cache.put(req, res.clone());
+          return res;
+        } catch {
+          const hit =
+            (await cache.match(req)) ||
+            (await cache.match(url.pathname + "?_rsc", {
+              ignoreSearch: true,
+            }));
+          if (hit) return hit;
+          throw new Error("offline");
+        }
+      })()
+    );
+    return;
+  }
+
+  // Navigations: network-first, fall back to the cached shell offline.
+  if (req.mode === "navigate") {
+    event.respondWith(
+      (async () => {
+        try {
+          // Network-first, but do not hang on a dead connection when a
+          // cached shell exists.
+          const res = await Promise.race([
+            fetch(req),
+            new Promise((_, reject) =>
+              setTimeout(() => reject(new Error("slow network")), 3000)
+            ),
+          ]);
           if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
+            const cache = await caches.open(SHELL_CACHE);
+            cache.put(req, res.clone());
           }
           return res;
-        })
-        .catch(async () => {
-          const cache = await caches.open(CACHE);
-          return (await cache.match(request)) || cache.match("/");
-        })
+        } catch {
+          const cache = await caches.open(SHELL_CACHE);
+          return (
+            (await cache.match(req)) ||
+            (await cache.match(url.pathname)) ||
+            (await cache.match("/")) ||
+            Response.error()
+          );
+        }
+      })()
     );
     return;
   }
 
-  // Other same-origin GETs (icon, manifest): stale-while-revalidate.
+  // Other same-origin GETs (manifest, icon): stale-while-revalidate.
   event.respondWith(
-    caches.match(request).then((hit) => {
-      const network = fetch(request)
+    caches.open(SHELL_CACHE).then(async (cache) => {
+      const hit = await cache.match(req);
+      const network = fetch(req)
         .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
-          }
+          if (res.ok) cache.put(req, res.clone());
           return res;
         })
         .catch(() => hit);
       return hit || network;
     })
   );
+});
+
+/* ------------------------------------------------------------------ */
+/* Background Sync (Chromium enhancement): flush the outbox even if    */
+/* the app was closed. Only the currently signed-in user's records are */
+/* submitted (identity checked via /api/auth/me, cookie included);     */
+/* other users' queued entries on this phone are left untouched.      */
+/* Foreground triggers in the app cover browsers without this API.     */
+/* ------------------------------------------------------------------ */
+
+function idbAll(db, storeName, indexName, key) {
+  return new Promise((resolve) => {
+    try {
+      const store = db
+        .transaction(storeName, "readonly")
+        .objectStore(storeName);
+      const req = indexName
+        ? store.index(indexName).getAll(key)
+        : store.getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+function idbWrite(db, storeName, op, value) {
+  return new Promise((resolve) => {
+    try {
+      const store = db
+        .transaction(storeName, "readwrite")
+        .objectStore(storeName);
+      const req = op === "delete" ? store.delete(value) : store.put(value);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function flushOutbox() {
+  const meRes = await fetch("/api/auth/me", { credentials: "same-origin" });
+  if (!meRes.ok) return; // signed out: queue stays for its owner
+  const me = await meRes.json().catch(() => null);
+  const userId = me && me.user && me.user.id;
+  if (!userId) return;
+
+  const db = await new Promise((resolve) => {
+    const req = indexedDB.open("stocktrack-offline", 1);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+  if (!db) return;
+
+  const rows = (await idbAll(db, "outbox", "userId", userId))
+    .filter((r) => r.status === "pending")
+    .sort((a, b) =>
+      String(a.recordedAt).localeCompare(String(b.recordedAt))
+    );
+
+  for (const record of rows) {
+    let res;
+    try {
+      res = await fetch("/api/entries", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        // Pure inventory: Stock In/Out only, lines are itemId + qty
+        // (strip any legacy rate/price fields from older app versions).
+        body: JSON.stringify({
+          businessId: record.payload.businessId,
+          type:
+            record.payload.type === "purchase" ||
+            record.payload.type === "store_in"
+              ? "store_in"
+              : "store_out",
+          partyId: record.payload.partyId ?? null,
+          lines: (record.payload.lines || []).map((l) => ({
+            itemId: l.itemId,
+            qty: l.qty,
+          })),
+          date: record.payload.date,
+          ...(record.payload.note ? { note: record.payload.note } : {}),
+          clientId: record.clientId,
+        }),
+      });
+    } catch {
+      return; // still offline: Background Sync will retry
+    }
+    // Re-read before writing: the page may have edited/discarded/synced
+    // this record while the request was in flight. Never resurrect or
+    // delete a changed record.
+    const current = (await idbAll(db, "outbox", "userId", userId)).find(
+      (r) => r.clientId === record.clientId
+    );
+    const unchanged =
+      current &&
+      JSON.stringify(current.payload) === JSON.stringify(record.payload);
+    if (!unchanged) continue;
+    if (res.ok) {
+      await idbWrite(db, "outbox", "delete", record.clientId);
+    } else if (
+      res.status === 409 ||
+      res.status === 403 ||
+      res.status === 400
+    ) {
+      const body = await res.json().catch(() => null);
+      record.status = "failed";
+      record.reason =
+        (body && body.error) || "This entry could not be synced.";
+      record.code = body && body.code;
+      await idbWrite(db, "outbox", "put", record);
+      // Continue with the rest of the queue.
+    } else {
+      return; // 5xx/401: retry later, keep order
+    }
+  }
+
+  const clients = await self.clients.matchAll({ type: "window" });
+  clients.forEach((c) => c.postMessage({ type: "OUTBOX_SYNCED" }));
+}
+
+self.addEventListener("sync", (event) => {
+  if (event.tag === "stocktrack-sync") {
+    event.waitUntil(flushOutbox());
+  }
 });

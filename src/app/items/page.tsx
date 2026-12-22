@@ -7,7 +7,9 @@ import {
   useStore,
   availableStock,
   categoryItemCount,
+  isLowStock,
 } from "@/lib/store";
+import type { Item } from "@/lib/types";
 import { formatQty } from "@/lib/format";
 import BusinessSwitcher from "@/components/BusinessSwitcher";
 import {
@@ -20,19 +22,20 @@ import {
 } from "@/components/ui";
 import CategoriesSheet from "@/components/items/CategoriesSheet";
 import ItemFormSheet from "@/components/items/ItemFormSheet";
+import ImportCsvSheet from "@/components/items/ImportCsvSheet";
 import { ChevronRightIcon, PlusIcon, TagIcon } from "@/components/items/icons";
 
 /** Selected filter: "all", "none" (uncategorized), or a category id. */
 type CategoryFilter = string;
 
-function stockColorClass(available: number): string {
+function stockColorClass(item: Item, available: number): string {
   if (available <= 0) return "text-danger";
-  if (available <= 5) return "text-amber";
+  if (isLowStock(item, available)) return "text-amber";
   return "text-accent";
 }
 
 function ItemsPageInner() {
-  const { state, permissions, hydrated } = useStore();
+  const { state, permissions, hydrated, online } = useStore();
   const searchParams = useSearchParams();
 
   const [search, setSearch] = useState("");
@@ -40,6 +43,7 @@ function ItemsPageInner() {
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [itemSheetOpen, setItemSheetOpen] = useState(false);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   // Open the Add Item sheet when arriving with ?add=1 (Stock home link).
   const addParamHandled = useRef(false);
@@ -135,7 +139,7 @@ function ItemsPageInner() {
             <div className="px-6 pb-8 flex justify-center">
               <Link
                 href="/"
-                className="min-h-[48px] px-5 rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                className="min-h-[48px] px-5 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
               >
                 Back to Stock
               </Link>
@@ -171,15 +175,29 @@ function ItemsPageInner() {
           categories.length === 1 ? "category" : "categories"
         }`}
         right={
-          <Button onClick={openAddItem} className="shrink-0 px-4">
-            <PlusIcon size={16} />
-            Add Item
-          </Button>
+          <div className="flex shrink-0 gap-2">
+            <Button
+              variant="outline"
+              disabled={!online}
+              onClick={() => setImportOpen(true)}
+              className="px-3.5"
+            >
+              Import CSV
+            </Button>
+            <Button onClick={openAddItem} disabled={!online} className="px-3.5">
+              <PlusIcon size={16} />
+              Add Item
+            </Button>
+          </div>
         }
       />
 
       <div className="px-4 space-y-4">
         <BusinessSwitcher />
+
+        {!online && (
+          <p className="text-[13px] text-muted">Needs internet to make changes.</p>
+        )}
 
         <SearchInput
           value={search}
@@ -234,7 +252,7 @@ function ItemsPageInner() {
                   message="Add your first item to start tracking stock."
                 />
                 <div className="px-6 pb-8 flex justify-center">
-                  <Button onClick={openAddItem}>
+                  <Button onClick={openAddItem} disabled={!online}>
                     <PlusIcon size={16} />
                     Add Item
                   </Button>
@@ -263,7 +281,7 @@ function ItemsPageInner() {
                   message="Items you add to this category will show here."
                 />
                 <div className="px-6 pb-8 flex justify-center">
-                  <Button onClick={openAddItem}>
+                  <Button onClick={openAddItem} disabled={!online}>
                     <PlusIcon size={16} />
                     Add Item
                   </Button>
@@ -298,7 +316,7 @@ function ItemsPageInner() {
                   </div>
                   <div className="text-right shrink-0">
                     <p
-                      className={`text-[17px] leading-6 font-bold ${stockColorClass(available)}`}
+                      className={`text-[17px] leading-6 font-bold ${stockColorClass(item, available)}`}
                     >
                       {formatQty(available)}
                       <span className="text-[12px] font-semibold text-muted ml-1">
@@ -307,6 +325,11 @@ function ItemsPageInner() {
                     </p>
                     <p className="text-[11px] font-semibold text-muted">
                       Available stock
+                      {available <= 0
+                        ? " · out of stock"
+                        : isLowStock(item, available)
+                          ? " · low"
+                          : ""}
                     </p>
                   </div>
                   <ChevronRightIcon size={16} className="text-faint shrink-0" />
@@ -320,6 +343,7 @@ function ItemsPageInner() {
       {categoriesOpen && (
         <CategoriesSheet onClose={() => setCategoriesOpen(false)} />
       )}
+      {importOpen && <ImportCsvSheet onClose={() => setImportOpen(false)} />}
       {itemSheetOpen && (
         <ItemFormSheet
           key={editingItemId ?? "new"}

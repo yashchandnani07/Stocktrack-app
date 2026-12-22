@@ -19,6 +19,11 @@ export interface Item {
   barcode: string;
   unit: string; // e.g. "Piece"
   openingStock: number;
+  /**
+   * Low-stock alert level (owner only; absent in staff payloads).
+   * Null = no alert. Item is low when 0 < availableStock <= threshold.
+   */
+  lowStockThreshold?: number | null;
   createdAt: string;
   /** Server-computed stock (owner bootstrap only; absent for staff). */
   availableStock?: number;

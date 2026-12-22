@@ -20,6 +20,21 @@ import type {
   StaffMember,
 } from "./types";
 import { entryDirection } from "./types";
+import type { ImportRow, ImportSummary } from "./csv";
+import {
+  enqueueEntry,
+  getMeta,
+  listOutbox,
+  loadBootstrapCache,
+  newClientId,
+  registerBackgroundSync,
+  removeOutboxRecord,
+  saveBootstrapCache,
+  updateOutboxRecord,
+  type OutboxRecord,
+} from "./offline";
+
+export type { OutboxRecord };
 
 export type Result<T = undefined> =
   | ({ ok: true } & (T extends undefined ? object : { value: T }))
@@ -105,6 +120,24 @@ export function availableStock(
     }
   }
   return Math.round(stock * 100) / 100;
+}
+
+/** Out of stock: no available stock (threshold or not). */
+export function isOutOfStock(available: number): boolean {
+  return available <= 0;
+}
+
+/** Low: at/below the owner's alert level, but not yet out. */
+export function isLowStock(
+  item: Pick<Item, "lowStockThreshold">,
+  available: number
+): boolean {
+  return (
+    item.lowStockThreshold !== null &&
+    item.lowStockThreshold !== undefined &&
+    available > 0 &&
+    available <= item.lowStockThreshold
+  );
 }
 
 export interface ItemStockSummary {
@@ -287,6 +320,8 @@ function normItem(i: any): Item {
     barcode: i.barcode ?? "",
     unit: i.unit ?? "Piece",
     openingStock: i.openingStock ?? 0,
+    // Owner payloads only; staff payloads omit it entirely.
+    lowStockThreshold: i.lowStockThreshold,
     createdAt: i.createdAt ?? "",
     availableStock: i.availableStock,
     totalIn: i.totalIn,
@@ -546,6 +581,10 @@ export interface Actions {
   ) => Promise<Result<Item>>;
   updateItem: (id: string, patch: Partial<Item>) => Promise<Result>;
   deleteItem: (id: string) => Promise<Result>;
+  importItems: (
+    rows: ImportRow[],
+    duplicateMode: "update" | "skip"
+  ) => Promise<Result<ImportSummary>>;
   addParty: (input: Omit<Party, "id" | "businessId">) => Promise<Result<Party>>;
   updateParty: (id: string, patch: Partial<Party>) => Promise<Result>;
   deleteParty: (id: string) => Promise<Result>;
@@ -558,6 +597,13 @@ export interface Actions {
     patch: Partial<Pick<Entry, "partyId" | "lines" | "date" | "note" | "type">>
   ) => Promise<Result<Entry>>;
   deleteEntry: (id: string) => Promise<Result>;
+  /** Remove a queued (unsynced) entry from this phone. */
+  discardQueuedEntry: (clientId: string) => Promise<void>;
+  /** Edit quantities of a needs-attention entry and retry syncing it. */
+  updateQueuedEntryQty: (
+    clientId: string,
+    lines: EntryLine[]
+  ) => Promise<void>;
 }
 
 interface StoreContextValue {
@@ -571,6 +617,18 @@ interface StoreContextValue {
   /** Set when the API could not be reached and no cache could paint. */
   loadError: string | null;
   retryLoad: () => void;
+  /* --- Offline write-queue (Phase 3) --- */
+  online: boolean;
+  /** True when showing cached data (could not reach server). */
+  usingCache: boolean;
+  /** ISO time of last successful bootstrap sync, if known. */
+  lastSyncAt: string | null;
+  /** This login's queued entries on this phone (pending + failed). */
+  outbox: OutboxRecord[];
+  syncing: boolean;
+  syncNow: () => void;
+  toast: string | null;
+  dismissToast: () => void;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -581,10 +639,68 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const stateRef = useRef(state);
   const userRef = useRef<AuthUser | null>(null);
+  /**
+   * Session generation: bumped on logout/401-clear. A bootstrap fetch
+   * that started before the bump must not resurrect the session when
+   * its (slow) response lands after logout.
+   */
+  const sessionGenRef = useRef(0);
   /** Owner's locally selected business, preserved across refetches. */
   const selectedBusinessRef = useRef<string | null>(null);
   /** Mutations run one at a time so optimistic rollback is exact. */
   const mutationQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  /* Offline write-queue state (Phase 3). */
+  const [online, setOnline] = useState(true);
+  const [usingCache, setUsingCache] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [outbox, setOutbox] = useState<OutboxRecord[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const syncingRef = useRef(false);
+  const syncAgainRef = useRef(false);
+  const backoffRef = useRef(0);
+  const backoffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    // Survive an offline navigation reload so the save confirmation
+    // ("Saved on this phone…") is not lost.
+    try {
+      sessionStorage.setItem(
+        "st-toast",
+        JSON.stringify({ message, at: Date.now() })
+      );
+    } catch {
+      /* storage unavailable: in-memory toast only */
+    }
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      try {
+        sessionStorage.removeItem("st-toast");
+      } catch {
+        /* ignore */
+      }
+    }, 6000);
+  }, []);
+  const dismissToast = useCallback(() => setToast(null), []);
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("st-toast");
+      if (!raw) return;
+      sessionStorage.removeItem("st-toast");
+      const { message, at } = JSON.parse(raw) as {
+        message: string;
+        at: number;
+      };
+      if (Date.now() - at < 15000) showToast(message);
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const commitState = useCallback((next: AppState) => {
     stateRef.current = next;
@@ -598,9 +714,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearSession = useCallback(() => {
+    sessionGenRef.current += 1;
     userRef.current = null;
     selectedBusinessRef.current = null;
     clearSnapshots();
+    // Queued entries stay in IndexedDB under their owner's login; they
+    // are only hidden from this (now logged-out) session.
+    setOutbox([]);
+    setUsingCache(false);
     commitState(EMPTY_STATE);
   }, [commitState]);
 
@@ -630,18 +751,157 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
    * failure (401 also clears the session + cache to the login screen).
    */
   const refetch = useCallback(async (): Promise<AppState | null> => {
+    const gen = sessionGenRef.current;
     try {
       const res = await api("/api/bootstrap");
+      if (gen !== sessionGenRef.current) return null; // logged out mid-flight
       if (res.status === 401) {
         clearSession();
         return null;
       }
       if (res.status < 200 || res.status >= 300) return null;
-      return applyBootstrap(res.body);
+      const fresh = applyBootstrap(res.body);
+      setUsingCache(false);
+      const savedAt = new Date().toISOString();
+      setLastSyncAt(savedAt);
+      // Cache the permission-filtered payload for offline opening. Staff
+      // payloads contain no stock quantities, so nothing extra can leak.
+      if (userRef.current) {
+        void saveBootstrapCache({
+          userId: userRef.current.id,
+          body: res.body,
+          savedAt,
+          user: userRef.current,
+        });
+      }
+      return fresh;
     } catch {
       return null;
     }
   }, [applyBootstrap, clearSession]);
+
+  /* ---------------- Offline write-queue engine ---------------- */
+
+  const refreshOutbox = useCallback(async (): Promise<OutboxRecord[]> => {
+    const user = userRef.current;
+    if (!user) {
+      setOutbox([]);
+      return [];
+    }
+    const rows = await listOutbox(user.id);
+    setOutbox(rows);
+    return rows;
+  }, []);
+
+  /**
+   * Flush this login's pending queue FIFO. 409/403/400 -> needs-attention
+   * (kept on device with plain reason), continue with the rest.
+   * Network/5xx/401 -> stop, keep order, retry with backoff.
+   */
+  const flushQueue = useCallback(async (): Promise<void> => {
+    if (syncingRef.current) {
+      syncAgainRef.current = true;
+      return;
+    }
+    const user = userRef.current;
+    if (!user || (typeof navigator !== "undefined" && !navigator.onLine))
+      return;
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      let rows = await refreshOutbox();
+      let changed = false;
+      for (const record of rows.filter((r) => r.status === "pending")) {
+        if (userRef.current?.id !== user.id) break; // user switched mid-sync
+        let res: ApiResponse;
+        try {
+          res = await api("/api/entries", {
+            method: "POST",
+            body: { ...record.payload, clientId: record.clientId },
+          });
+        } catch {
+          scheduleBackoff();
+          break;
+        }
+        // Re-read before writing: Background Sync (SW) or an edit may
+        // have changed this record while the request was in flight.
+        const current = (await listOutbox(user.id)).find(
+          (r) => r.clientId === record.clientId
+        );
+        const unchanged =
+          current &&
+          JSON.stringify(current.payload) === JSON.stringify(record.payload);
+        if (!unchanged) {
+          changed = true;
+          continue;
+        }
+        if (res.status >= 200 && res.status < 300) {
+          await removeOutboxRecord(record.clientId);
+          changed = true;
+          backoffRef.current = 0;
+        } else if (
+          res.status === 409 ||
+          res.status === 403 ||
+          res.status === 400
+        ) {
+          await updateOutboxRecord({
+            ...record,
+            status: "failed",
+            reason: errorMessage(res),
+            code:
+              typeof res.body?.code === "string" ? res.body.code : undefined,
+            attempts: record.attempts + 1,
+          });
+          changed = true;
+        } else {
+          // 401 (session expired) or 5xx: keep queued, retry later.
+          scheduleBackoff();
+          break;
+        }
+      }
+      rows = await refreshOutbox();
+      if (changed) await refetch();
+      if (rows.some((r) => r.status === "pending"))
+        void registerBackgroundSync();
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+      if (syncAgainRef.current) {
+        syncAgainRef.current = false;
+        void flushQueue();
+      }
+    }
+
+    function scheduleBackoff() {
+      backoffRef.current = Math.min(backoffRef.current + 1, 6);
+      const delay = Math.min(60000, 2000 * 2 ** backoffRef.current);
+      if (backoffTimerRef.current) clearTimeout(backoffTimerRef.current);
+      backoffTimerRef.current = setTimeout(() => void flushQueue(), delay);
+    }
+  }, [refetch, refreshOutbox]);
+
+  const syncNow = useCallback(() => {
+    backoffRef.current = 0;
+    void flushQueue();
+  }, [flushQueue]);
+
+  /** Restore the IndexedDB bootstrap cache when the server is unreachable. */
+  const restoreFromCache = useCallback(
+    async (userId: string | null): Promise<boolean> => {
+      const gen = sessionGenRef.current;
+      const id = userId ?? (await getMeta("lastUserId"));
+      if (!id) return false;
+      const cached = await loadBootstrapCache(id);
+      if (!cached || gen !== sessionGenRef.current) return false;
+      userRef.current = cached.user;
+      applyBootstrap(cached.body);
+      setUsingCache(true);
+      setLastSyncAt(cached.savedAt);
+      await refreshOutbox();
+      return true;
+    },
+    [applyBootstrap, refreshOutbox]
+  );
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -654,25 +914,69 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         selectedBusinessRef.current = snap.state.currentBusinessId;
       }
       commitState(snap.state);
+      setUsingCache(true);
+      setLastSyncAt(new Date(snap.savedAt).toISOString());
       setHydrated(true);
+      void refreshOutbox();
     }
     const fresh = await refetch();
-    if (!fresh) {
-      if (!userRef.current) {
-        // 401: logged out (cache already cleared by refetch).
-        setHydrated(true);
-        return;
+    if (fresh) {
+      await refreshOutbox();
+      void flushQueue(); // launch trigger
+    } else if (!userRef.current) {
+      // 401: logged out (cache already cleared by refetch).
+      setHydrated(true);
+      return;
+    } else if (!snap) {
+      // No snapshot painted: fall back to the IndexedDB bootstrap cache
+      // (offline opening), else block with an error.
+      if (!(await restoreFromCache(userRef.current.id))) {
+        setLoadError(NETWORK_ERROR);
       }
-      // Network/server failure: keep showing the snapshot if we have
-      // one; only block with an error when there is nothing to show.
-      if (!snap) setLoadError(NETWORK_ERROR);
     }
+    // With a snapshot and no fresh data we keep showing the snapshot
+    // (usingCache) — the offline status bar says so.
     setHydrated(true);
-  }, [commitState, refetch]);
+  }, [commitState, refetch, refreshOutbox, flushQueue, restoreFromCache]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Sync triggers: online, back-to-foreground, Background Sync wake-up.
+  useEffect(() => {
+    setOnline(navigator.onLine);
+    const onOnline = () => {
+      setOnline(true);
+      void (async () => {
+        // If we opened from cache, pull fresh data before flushing.
+        if (userRef.current) await refetch();
+        await flushQueue();
+      })();
+    };
+    const onOffline = () => setOnline(false);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void flushQueue();
+    };
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === "OUTBOX_SYNCED") {
+        void (async () => {
+          await refreshOutbox();
+          await refetch();
+        })();
+      }
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    document.addEventListener("visibilitychange", onVisibility);
+    navigator.serviceWorker?.addEventListener("message", onSwMessage);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      document.removeEventListener("visibilitychange", onVisibility);
+      navigator.serviceWorker?.removeEventListener("message", onSwMessage);
+    };
+  }, [flushQueue, refetch, refreshOutbox]);
 
   const retryLoad = useCallback(() => {
     if (!stateRef.current.session.authId) setHydrated(false);
@@ -693,6 +997,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       apply: (s: AppState, body: any) => AppState;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       pick?: (body: any, s: AppState) => T | undefined;
+      /** Refetch bootstrap after success (bulk changes, e.g. CSV import). */
+      refetchAfter?: boolean;
+      /**
+       * Connection dropped mid-save: roll back, then hand over (entry
+       * creation queues offline instead of losing the entry).
+       */
+      networkFallback?: () => Promise<Result<T>>;
     }
 
     /**
@@ -704,6 +1015,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
      */
     function mutate<T>(spec: MutateSpec<T>): Promise<Result<T>> {
       const run = async (): Promise<Result<T>> => {
+        if (
+          typeof navigator !== "undefined" &&
+          !navigator.onLine &&
+          !spec.networkFallback
+        ) {
+          return fail("Needs internet. Connect and try again.");
+        }
         const before = get();
         if (spec.optimistic) commitState(spec.optimistic(before));
         let res: ApiResponse;
@@ -711,6 +1029,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           res = await api(spec.path, { method: spec.method, body: spec.body });
         } catch {
           commitState(before);
+          if (spec.networkFallback) return spec.networkFallback();
           return fail(NETWORK_ERROR);
         }
         if (res.status < 200 || res.status >= 300) {
@@ -723,6 +1042,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         commitState(next);
         persist(next);
         const value = spec.pick?.(res.body, next);
+        if (spec.refetchAfter) await refetch();
         return ok(value as T);
       };
       const result = mutationQueueRef.current.then(run, run);
@@ -765,13 +1085,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (res.body?.user) userRef.current = res.body.user as AuthUser;
         if (res.body?.bootstrap) {
           applyBootstrap(res.body.bootstrap);
+          setUsingCache(false);
+          const savedAt = new Date().toISOString();
+          setLastSyncAt(savedAt);
+          if (userRef.current) {
+            void saveBootstrapCache({
+              userId: userRef.current.id,
+              body: res.body.bootstrap,
+              savedAt,
+              user: userRef.current,
+            });
+          }
+          await refreshOutbox();
+          void flushQueue();
           setLoadError(null);
           setHydrated(true);
           return ok(undefined);
         }
         const fresh = await refetch();
         if (!fresh) setLoadError(NETWORK_ERROR);
-        else setLoadError(null);
+        else {
+          setLoadError(null);
+          await refreshOutbox();
+          void flushQueue();
+        }
         setHydrated(true);
         return ok(undefined);
       },
@@ -966,6 +1303,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         });
       },
 
+      importItems(rows, duplicateMode) {
+        return mutate<ImportSummary>({
+          path: "/api/items/import",
+          method: "POST",
+          body: {
+            businessId: get().currentBusinessId,
+            duplicateMode,
+            rows,
+          },
+          apply: (s) => s,
+          pick: (body) => body as ImportSummary,
+          refetchAfter: true,
+        });
+      },
+
       addParty(input) {
         if (!input.name.trim())
           return Promise.resolve(fail("Enter a party name."));
@@ -1092,6 +1444,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       addEntry(input) {
         const s0 = get();
+        const clientId = newClientId();
         const businessId =
           s0.session.role === "owner"
             ? s0.currentBusinessId
@@ -1114,6 +1467,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 "",
           note: input.note ?? "",
         };
+        const queueOffline = async (): Promise<Result<Entry>> => {
+          const user = userRef.current;
+          if (!user) return fail(NETWORK_ERROR);
+          const record: OutboxRecord = {
+            clientId,
+            userId: user.id,
+            payload: {
+              businessId,
+              type: input.type,
+              partyId: input.partyId,
+              lines: input.lines.map((l) => ({
+                itemId: l.itemId,
+                qty: l.qty,
+              })),
+              date: tmp.date,
+              ...(input.note ? { note: input.note } : {}),
+            },
+            recordedAt: new Date().toISOString(),
+            status: "pending",
+            attempts: 0,
+          };
+          await enqueueEntry(record);
+          await refreshOutbox();
+          void registerBackgroundSync();
+          showToast("Saved on this phone — will sync when online");
+          // No guessed number: server assigns it at sync.
+          return ok({ ...tmp, id: `pending:${clientId}`, number: "Pending" });
+        };
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          return queueOffline();
+        }
         return mutate<Entry>({
           path: "/api/entries",
           method: "POST",
@@ -1122,10 +1506,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             type: input.type,
             partyId: input.partyId,
             lines: input.lines,
-            ...(input.date ? { date: input.date } : {}),
+            clientId,
+            date: tmp.date,
             ...(input.note ? { note: input.note } : {}),
             ...(input.number?.trim() ? { number: input.number.trim() } : {}),
           },
+          // Connection dropped mid-save: queue instead of losing the
+          // entry. Same clientId, so if the server did receive it, the
+          // sync dedupes instead of double-counting stock.
+          networkFallback: queueOffline,
           optimistic: (s) => ({
             ...s,
             entries: insertEntrySorted(s.entries, tmp),
@@ -1222,8 +1611,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           apply: applyDelete,
         });
       },
+      async discardQueuedEntry(clientId) {
+        await removeOutboxRecord(clientId);
+        await refreshOutbox();
+      },
+
+      async updateQueuedEntryQty(clientId, lines) {
+        const rows = await refreshOutbox();
+        const record = rows.find((r) => r.clientId === clientId);
+        if (!record) return;
+        await updateOutboxRecord({
+          ...record,
+          payload: {
+            ...record.payload,
+            lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty })),
+          },
+          status: "pending",
+          reason: undefined,
+          code: undefined,
+        });
+        await refreshOutbox();
+        void flushQueue();
+      },
     };
-  }, [applyBootstrap, clearSession, commitState, persist, refetch]);
+  }, [
+    applyBootstrap,
+    clearSession,
+    commitState,
+    persist,
+    refetch,
+    refreshOutbox,
+    flushQueue,
+    showToast,
+  ]);
 
   const value = useMemo<StoreContextValue>(() => {
     const currentBusiness =
@@ -1244,8 +1664,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       loadError,
       retryLoad,
+      online,
+      usingCache,
+      lastSyncAt,
+      outbox,
+      syncing,
+      syncNow,
+      toast,
+      dismissToast,
     };
-  }, [state, actions, hydrated, loadError, retryLoad]);
+  }, [
+    state,
+    actions,
+    hydrated,
+    loadError,
+    retryLoad,
+    online,
+    usingCache,
+    lastSyncAt,
+    outbox,
+    syncing,
+    syncNow,
+    toast,
+    dismissToast,
+  ]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

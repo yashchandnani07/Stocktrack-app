@@ -18,7 +18,7 @@ export function PartyStaffBlocked() {
           </p>
           <Link
             href="/"
-            className="mt-4 min-h-[48px] px-5 rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+            className="mt-4 min-h-[48px] px-5 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
           >
             Go to Stock
           </Link>

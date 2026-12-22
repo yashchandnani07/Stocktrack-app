@@ -2,14 +2,30 @@ import { NextResponse } from "next/server";
 
 export class HttpError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** Machine-readable reason (e.g. "oversell") for offline sync handling. */
+  code?: string;
+  /** Extra machine-readable detail; never contains staff-hidden quantities. */
+  details?: Record<string, unknown>;
+  constructor(
+    status: number,
+    message: string,
+    code?: string,
+    details?: Record<string, unknown>
+  ) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
 
-export function fail(status: number, message: string): never {
-  throw new HttpError(status, message);
+export function fail(
+  status: number,
+  message: string,
+  code?: string,
+  details?: Record<string, unknown>
+): never {
+  throw new HttpError(status, message, code, details);
 }
 
 /**
@@ -31,7 +47,14 @@ export function handle(
       res = await fn(req, ctx);
     } catch (err) {
       if (err instanceof HttpError) {
-        res = NextResponse.json({ error: err.message }, { status: err.status });
+        res = NextResponse.json(
+          {
+            error: err.message,
+            ...(err.code ? { code: err.code } : {}),
+            ...(err.details ? { details: err.details } : {}),
+          },
+          { status: err.status }
+        );
       } else {
         // Postgres unique/FK violations that slipped past explicit checks
         // (e.g. a referenced row deleted concurrently) are conflicts.

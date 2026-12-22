@@ -6,7 +6,7 @@ import BusinessSwitcher from "@/components/BusinessSwitcher";
 import { Card, EmptyState } from "@/components/ui";
 import { presetRange, type ReportPreset } from "@/components/stock/dateRange";
 import { formatQty } from "@/lib/format";
-import { itemStockSummary, summaryForRange, useStore } from "@/lib/store";
+import { isLowStock, itemStockSummary, summaryForRange, useStore } from "@/lib/store";
 import { ENTRY_TYPE_LABEL, type EntryType } from "@/lib/types";
 
 const PRESETS: { id: ReportPreset; label: string }[] = [
@@ -30,7 +30,7 @@ function BackHeader({ subtitle }: { subtitle?: string }) {
         </svg>
         Stock
       </Link>
-      <h1 className="text-[22px] leading-7 font-bold text-ink mt-1">Reports</h1>
+      <h1 className="text-[32px] leading-9 font-normal text-ink mt-1">Reports</h1>
       {subtitle && <p className="text-sm text-muted mt-0.5">{subtitle}</p>}
     </header>
   );
@@ -91,6 +91,8 @@ export default function ReportsPage() {
   }, [state, businessId]);
 
   const totalAvailable = itemRows.reduce((sum, r) => sum + r.available, 0);
+  const lowCount = itemRows.filter((r) => isLowStock(r.item, r.available)).length;
+  const outCount = itemRows.filter((r) => r.available <= 0).length;
 
   /** Current stock quantity by category. */
   const categoryRows = useMemo(() => {
@@ -175,6 +177,27 @@ export default function ReportsPage() {
       <div className="px-4 mt-4 space-y-6">
         <BusinessSwitcher />
 
+        {(lowCount > 0 || outCount > 0) && (
+          <Link
+            href={lowCount > 0 ? "/?filter=low" : "/?filter=out"}
+            className="flex items-center justify-between min-h-[44px] text-sm font-semibold text-muted active:opacity-70"
+          >
+            <span>
+              {[
+                lowCount > 0
+                  ? `${lowCount} ${lowCount === 1 ? "item" : "items"} low on stock`
+                  : null,
+                outCount > 0 ? `${outCount} out of stock` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            <span className="text-faint" aria-hidden>
+              ›
+            </span>
+          </Link>
+        )}
+
         {/* Range presets */}
         <section className="space-y-2">
           <div className="grid grid-cols-4 gap-1.5">
@@ -184,7 +207,7 @@ export default function ReportsPage() {
                 onClick={() => setPreset(p.id)}
                 className={`min-h-[44px] px-1 rounded-full text-[13px] font-semibold whitespace-nowrap border transition-colors ${
                   preset === p.id
-                    ? "bg-ink text-white border-ink"
+                    ? "bg-white text-black border-white"
                     : "bg-card text-muted border-line active:bg-paper"
                 }`}
               >
@@ -206,7 +229,7 @@ export default function ReportsPage() {
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
                   Stock In qty
                 </p>
-                <p className="text-[17px] font-bold text-ink mt-1 break-words">
+                <p className="font-serif text-[24px] leading-7 font-normal text-ink mt-1 break-words">
                   {formatQty(summary.qtyIn)}
                 </p>
               </div>
@@ -214,7 +237,7 @@ export default function ReportsPage() {
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
                   Stock Out qty
                 </p>
-                <p className="text-[17px] font-bold text-ink mt-1 break-words">
+                <p className="font-serif text-[24px] leading-7 font-normal text-ink mt-1 break-words">
                   {formatQty(summary.qtyOut)}
                 </p>
               </div>
@@ -223,7 +246,7 @@ export default function ReportsPage() {
                   Net qty
                 </p>
                 <p
-                  className={`text-[17px] font-bold mt-1 break-words ${
+                  className={`font-serif text-[24px] leading-7 font-normal mt-1 break-words ${
                     summary.netQty < 0 ? "text-danger" : "text-accent"
                   }`}
                 >
@@ -239,7 +262,7 @@ export default function ReportsPage() {
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
                     {ENTRY_TYPE_LABEL[t]}
                   </p>
-                  <p className="text-[16px] font-bold text-ink mt-0.5">
+                  <p className="font-serif text-[22px] font-normal text-ink mt-0.5">
                     {formatQty(entryCounts[t])}
                     <span className="text-[12px] font-semibold text-muted">
                       {" "}

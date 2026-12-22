@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import BusinessSwitcher from "@/components/BusinessSwitcher";
 import EntryCard from "@/components/entry/EntryCard";
+import PendingEntries from "@/components/entry/PendingEntries";
 import type { ResolvedLine } from "@/components/entry/shared";
 import {
   Card,
@@ -68,7 +69,7 @@ const NEW_ENTRY_OPTIONS: { type: EntryType; hint: string }[] = [
 ];
 
 export default function EntryPage() {
-  const { state, permissions, currentStaff, hydrated } = useStore();
+  const { state, permissions, currentStaff, hydrated, outbox } = useStore();
   const [preset, setPreset] = useState<RangePreset>("7d");
   const [tab, setTab] = useState<Tab>("all");
   const [search, setSearch] = useState("");
@@ -221,6 +222,7 @@ export default function EntryPage() {
       </div>
 
       <div className="px-4 mt-4 space-y-3">
+        <PendingEntries businessId={businessId} />
         {!isOwner && !businessId ? (
           <Card>
             <EmptyState
@@ -228,7 +230,7 @@ export default function EntryPage() {
               message="Ask the owner to assign you a warehouse in Settings."
             />
           </Card>
-        ) : entries.length === 0 ? (
+        ) : entries.length === 0 && outbox.length === 0 ? (
           <Card>
             <EmptyState
               title={
@@ -241,7 +243,7 @@ export default function EntryPage() {
               }
             />
           </Card>
-        ) : (
+        ) : entries.length === 0 ? null : (
           entries.map((entry) => (
             <EntryCard
               key={entry.id}
@@ -270,7 +272,7 @@ export default function EntryPage() {
               <>
                 <Link
                   href="/entry/new?type=store_in"
-                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
                 >
                   Stock In
                 </Link>
@@ -278,7 +280,7 @@ export default function EntryPage() {
                   type="button"
                   aria-label="New entry"
                   onClick={() => setSheetOpen(true)}
-                  className="shrink-0 w-[52px] h-[52px] rounded-full bg-ink text-white flex items-center justify-center active:opacity-90"
+                  className="shrink-0 w-[52px] h-[52px] rounded-full bg-white text-black flex items-center justify-center active:opacity-90"
                 >
                   <svg
                     width="24"
@@ -295,7 +297,7 @@ export default function EntryPage() {
                 </button>
                 <Link
                   href="/entry/new?type=store_out"
-                  className="flex-1 min-h-[52px] rounded-xl bg-danger text-white font-semibold text-[15px] inline-flex items-center justify-center active:opacity-90"
+                  className="flex-1 min-h-[52px] rounded-xl bg-[#BE3A34] text-white font-semibold text-[15px] inline-flex items-center justify-center active:opacity-90"
                 >
                   Stock Out
                 </Link>
@@ -304,13 +306,13 @@ export default function EntryPage() {
               <>
                 <Link
                   href="/entry/new?type=store_in"
-                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-white font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
                 >
                   Stock In
                 </Link>
                 <Link
                   href="/entry/new?type=store_out"
-                  className="flex-1 min-h-[52px] rounded-xl bg-danger text-white font-semibold text-[15px] inline-flex items-center justify-center active:opacity-90"
+                  className="flex-1 min-h-[52px] rounded-xl bg-[#BE3A34] text-white font-semibold text-[15px] inline-flex items-center justify-center active:opacity-90"
                 >
                   Stock Out
                 </Link>
