@@ -6,7 +6,7 @@ import BusinessSwitcher from "@/components/BusinessSwitcher";
 import { Card, EmptyState } from "@/components/ui";
 import { presetRange, type ReportPreset } from "@/components/stock/dateRange";
 import { formatINR, formatQty } from "@/lib/format";
-import { itemStockSummary, summaryForRange, useStore } from "@/lib/store";
+import { isLowStock, itemStockSummary, summaryForRange, useStore } from "@/lib/store";
 import { ENTRY_TYPE_LABEL, type EntryType } from "@/lib/types";
 
 const PRESETS: { id: ReportPreset; label: string }[] = [
@@ -93,6 +93,9 @@ export default function ReportsPage() {
       );
   }, [state, businessId]);
 
+  const lowCount = itemRows.filter((r) => isLowStock(r.item, r.available)).length;
+  const outCount = itemRows.filter((r) => r.available <= 0).length;
+
   const totalStockValue = itemRows.reduce((sum, r) => sum + r.value, 0);
   const totalAvailable = itemRows.reduce((sum, r) => sum + r.available, 0);
 
@@ -145,6 +148,27 @@ export default function ReportsPage() {
 
       <div className="px-4 mt-4 space-y-6">
         <BusinessSwitcher />
+
+        {(lowCount > 0 || outCount > 0) && (
+          <Link
+            href={lowCount > 0 ? "/?filter=low" : "/?filter=out"}
+            className="flex items-center justify-between min-h-[44px] text-sm font-semibold text-muted active:opacity-70"
+          >
+            <span>
+              {[
+                lowCount > 0
+                  ? `${lowCount} ${lowCount === 1 ? "item" : "items"} low on stock`
+                  : null,
+                outCount > 0 ? `${outCount} out of stock` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            <span className="text-faint" aria-hidden>
+              ›
+            </span>
+          </Link>
+        )}
 
         {/* Range presets */}
         <section className="space-y-2">

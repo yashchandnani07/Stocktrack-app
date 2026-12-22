@@ -20,6 +20,21 @@ import type {
   StaffMember,
 } from "./types";
 import { entryDirection } from "./types";
+import type { ImportRow, ImportSummary } from "./csv";
+import {
+  enqueueEntry,
+  getMeta,
+  listOutbox,
+  loadBootstrapCache,
+  newClientId,
+  registerBackgroundSync,
+  removeOutboxRecord,
+  saveBootstrapCache,
+  updateOutboxRecord,
+  type OutboxRecord,
+} from "./offline";
+
+export type { OutboxRecord };
 
 export type Result<T = undefined> =
   | ({ ok: true } & (T extends undefined ? object : { value: T }))
@@ -105,6 +120,24 @@ export function availableStock(
     }
   }
   return Math.round(stock * 100) / 100;
+}
+
+/** Out of stock: no available stock (threshold or not). */
+export function isOutOfStock(available: number): boolean {
+  return available <= 0;
+}
+
+/** Low: at/below the owner's alert level, but not yet out. */
+export function isLowStock(
+  item: Pick<Item, "lowStockThreshold">,
+  available: number
+): boolean {
+  return (
+    item.lowStockThreshold !== null &&
+    item.lowStockThreshold !== undefined &&
+    available > 0 &&
+    available <= item.lowStockThreshold
+  );
 }
 
 export interface ItemStockSummary {
@@ -296,6 +329,9 @@ function normalizeBootstrap(body: any, user: AuthUser | null): AppState {
         openingStock: i.openingStock ?? 0,
         purchasePrice: i.purchasePrice ?? 0,
         salePrice: i.salePrice ?? 0,
+        // Owner payloads only; staff payloads omit it (-> null here,
+        // and staff UI never renders threshold/stock).
+        lowStockThreshold: i.lowStockThreshold ?? null,
         createdAt: i.createdAt ?? "",
         availableStock: i.availableStock,
         totalIn: i.totalIn,
@@ -384,6 +420,10 @@ export interface Actions {
   ) => Promise<Result<Item>>;
   updateItem: (id: string, patch: Partial<Item>) => Promise<Result>;
   deleteItem: (id: string) => Promise<Result>;
+  importItems: (
+    rows: ImportRow[],
+    duplicateMode: "update" | "skip"
+  ) => Promise<Result<ImportSummary>>;
   addParty: (input: Omit<Party, "id" | "businessId">) => Promise<Result<Party>>;
   updateParty: (id: string, patch: Partial<Party>) => Promise<Result>;
   deleteParty: (id: string) => Promise<Result>;
@@ -396,6 +436,13 @@ export interface Actions {
     patch: Partial<Pick<Entry, "partyId" | "lines" | "date" | "note" | "type">>
   ) => Promise<Result<Entry>>;
   deleteEntry: (id: string) => Promise<Result>;
+  /** Remove a queued (unsynced) entry from this phone. */
+  discardQueuedEntry: (clientId: string) => Promise<void>;
+  /** Edit quantities of a needs-attention entry and retry syncing it. */
+  updateQueuedEntryQty: (
+    clientId: string,
+    lines: EntryLine[]
+  ) => Promise<void>;
 }
 
 interface StoreContextValue {
@@ -409,6 +456,18 @@ interface StoreContextValue {
   /** Set when the API could not be reached during load. */
   loadError: string | null;
   retryLoad: () => void;
+  /* --- Offline write-queue (Phase 3 Option A) --- */
+  online: boolean;
+  /** True when showing the cached bootstrap (could not reach server). */
+  usingCache: boolean;
+  /** ISO time of last successful bootstrap sync, if known. */
+  lastSyncAt: string | null;
+  /** This login's queued entries on this phone (pending + failed). */
+  outbox: OutboxRecord[];
+  syncing: boolean;
+  syncNow: () => void;
+  toast: string | null;
+  dismissToast: () => void;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -422,6 +481,57 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const stateRef = useRef(state);
   stateRef.current = state;
   const userRef = useRef<AuthUser | null>(null);
+  const [online, setOnline] = useState(true);
+  const [usingCache, setUsingCache] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [outbox, setOutbox] = useState<OutboxRecord[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const syncingRef = useRef(false);
+  const syncAgainRef = useRef(false);
+  const backoffRef = useRef(0);
+  const backoffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    // Survive an offline navigation reload so the save confirmation
+    // ("Saved on this phone…") is not lost.
+    try {
+      sessionStorage.setItem(
+        "st-toast",
+        JSON.stringify({ message, at: Date.now() })
+      );
+    } catch {
+      /* storage unavailable: in-memory toast only */
+    }
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      try {
+        sessionStorage.removeItem("st-toast");
+      } catch {
+        /* ignore */
+      }
+    }, 6000);
+  }, []);
+  const dismissToast = useCallback(() => setToast(null), []);
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("st-toast");
+      if (!raw) return;
+      sessionStorage.removeItem("st-toast");
+      const { message, at } = JSON.parse(raw) as {
+        message: string;
+        at: number;
+      };
+      if (Date.now() - at < 15000) showToast(message);
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** Owner's locally selected business, preserved across refetches. */
   const selectedBusinessRef = useRef<string | null>(null);
 
@@ -453,15 +563,154 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         userRef.current = null;
         selectedBusinessRef.current = null;
         setServerPermissions(null);
+        setOutbox([]);
+        setUsingCache(false);
         setState(EMPTY_STATE);
         return null;
       }
       if (res.status < 200 || res.status >= 300) return null;
-      return applyBootstrap(res.body);
+      const fresh = applyBootstrap(res.body);
+      setUsingCache(false);
+      const savedAt = new Date().toISOString();
+      setLastSyncAt(savedAt);
+      // Cache the permission-filtered payload for offline opening. Staff
+      // payloads contain no inventory/money, so nothing extra can leak.
+      if (userRef.current) {
+        void saveBootstrapCache({
+          userId: userRef.current.id,
+          body: res.body,
+          savedAt,
+          user: userRef.current,
+        });
+      }
+      return fresh;
     } catch {
       return null;
     }
   }, [applyBootstrap]);
+
+
+  /* ---------------- Offline write-queue engine ---------------- */
+
+  const refreshOutbox = useCallback(async (): Promise<OutboxRecord[]> => {
+    const user = userRef.current;
+    if (!user) {
+      setOutbox([]);
+      return [];
+    }
+    const rows = await listOutbox(user.id);
+    setOutbox(rows);
+    return rows;
+  }, []);
+
+  /**
+   * Flush this login's pending queue FIFO. 409/403/400 -> needs-attention
+   * (kept on device with plain reason), continue with the rest.
+   * Network/5xx/401 -> stop, keep order, retry with backoff.
+   */
+  const flushQueue = useCallback(async (): Promise<void> => {
+    if (syncingRef.current) {
+      syncAgainRef.current = true;
+      return;
+    }
+    const user = userRef.current;
+    if (!user || (typeof navigator !== "undefined" && !navigator.onLine))
+      return;
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      let rows = await refreshOutbox();
+      let changed = false;
+      for (const record of rows.filter((r) => r.status === "pending")) {
+        if (userRef.current?.id !== user.id) break; // user switched mid-sync
+        let res: ApiResponse;
+        try {
+          res = await api("/api/entries", {
+            method: "POST",
+            body: { ...record.payload, clientId: record.clientId },
+          });
+        } catch {
+          scheduleBackoff();
+          break;
+        }
+        // Re-read before writing: Background Sync (SW) or an edit may
+        // have changed this record while the request was in flight.
+        const current = (await listOutbox(user.id)).find(
+          (r) => r.clientId === record.clientId
+        );
+        const unchanged =
+          current &&
+          JSON.stringify(current.payload) === JSON.stringify(record.payload);
+        if (!unchanged) {
+          changed = true;
+          continue;
+        }
+        if (res.status >= 200 && res.status < 300) {
+          await removeOutboxRecord(record.clientId);
+          changed = true;
+          backoffRef.current = 0;
+        } else if (
+          res.status === 409 ||
+          res.status === 403 ||
+          res.status === 400
+        ) {
+          await updateOutboxRecord({
+            ...record,
+            status: "failed",
+            reason: errorMessage(res),
+            code:
+              typeof res.body?.code === "string" ? res.body.code : undefined,
+            attempts: record.attempts + 1,
+          });
+          changed = true;
+        } else {
+          // 401 (session expired) or 5xx: keep queued, retry later.
+          scheduleBackoff();
+          break;
+        }
+      }
+      rows = await refreshOutbox();
+      if (changed) await refetch();
+      if (rows.some((r) => r.status === "pending"))
+        void registerBackgroundSync();
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+      if (syncAgainRef.current) {
+        syncAgainRef.current = false;
+        void flushQueue();
+      }
+    }
+
+    function scheduleBackoff() {
+      backoffRef.current = Math.min(backoffRef.current + 1, 6);
+      const delay = Math.min(60000, 2000 * 2 ** backoffRef.current);
+      if (backoffTimerRef.current) clearTimeout(backoffTimerRef.current);
+      backoffTimerRef.current = setTimeout(() => void flushQueue(), delay);
+    }
+  }, [refetch, refreshOutbox]);
+
+  const syncNow = useCallback(() => {
+    backoffRef.current = 0;
+    void flushQueue();
+  }, [flushQueue]);
+
+  /** Restore cached bootstrap for a user when the server is unreachable. */
+  const restoreFromCache = useCallback(
+    async (userId: string | null): Promise<boolean> => {
+      const id = userId ?? (await getMeta("lastUserId"));
+      if (!id) return false;
+      const cached = await loadBootstrapCache(id);
+      if (!cached) return false;
+      userRef.current = cached.user;
+      applyBootstrap(cached.body);
+      setUsingCache(true);
+      setLastSyncAt(cached.savedAt);
+      await refreshOutbox();
+      return true;
+    },
+    [applyBootstrap, refreshOutbox]
+  );
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -469,11 +718,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const me = await api("/api/auth/me");
       if (me.status === 401) {
         userRef.current = null;
+        setOutbox([]);
         setState(EMPTY_STATE);
         setHydrated(true);
         return;
       }
       if (me.status < 200 || me.status >= 300 || !me.body?.user) {
+        if (await restoreFromCache(null)) {
+          setHydrated(true);
+          return;
+        }
         setLoadError(NETWORK_ERROR);
         setHydrated(true);
         return;
@@ -486,18 +740,66 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setHydrated(true);
           return;
         }
+        // Server unreachable: open with last-synced data if we have it.
+        if (await restoreFromCache(userRef.current.id)) {
+          setHydrated(true);
+          return;
+        }
         setLoadError(NETWORK_ERROR);
+      } else {
+        await refreshOutbox();
+        void flushQueue(); // launch trigger
       }
       setHydrated(true);
     } catch {
+      // Offline launch: cached identity + data, queue intact.
+      if (await restoreFromCache(null)) {
+        setHydrated(true);
+        return;
+      }
       setLoadError(NETWORK_ERROR);
       setHydrated(true);
     }
-  }, [refetch]);
+  }, [refetch, restoreFromCache, refreshOutbox, flushQueue]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Sync triggers: online, back-to-foreground, Background Sync wake-up.
+  useEffect(() => {
+    setOnline(navigator.onLine);
+    const onOnline = () => {
+      setOnline(true);
+      void (async () => {
+        // If we opened from cache, pull fresh data before flushing.
+        if (userRef.current) await refetch();
+        await flushQueue();
+      })();
+    };
+    const onOffline = () => setOnline(false);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void flushQueue();
+    };
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === "OUTBOX_SYNCED") {
+        void (async () => {
+          await refreshOutbox();
+          await refetch();
+        })();
+      }
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    document.addEventListener("visibilitychange", onVisibility);
+    navigator.serviceWorker?.addEventListener("message", onSwMessage);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      document.removeEventListener("visibilitychange", onVisibility);
+      navigator.serviceWorker?.removeEventListener("message", onSwMessage);
+    };
+  }, [flushQueue, refetch, refreshOutbox]);
 
   const retryLoad = useCallback(() => {
     setHydrated(false);
@@ -523,6 +825,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         before: AppState
       ) => T | undefined
     ): Promise<Result<T>> {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        return fail("Needs internet. Connect and try again.");
+      }
       const before = get();
       let res: ApiResponse;
       try {
@@ -602,6 +907,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         selectedBusinessRef.current = null;
         const fresh = await refetch();
+        if (fresh) {
+          await refreshOutbox();
+          void flushQueue();
+        }
         if (!fresh) {
           setLoadError(NETWORK_ERROR);
           setHydrated(true);
@@ -621,6 +930,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         userRef.current = null;
         selectedBusinessRef.current = null;
         setServerPermissions(null);
+        setOutbox([]);
+        setUsingCache(false);
         setLoadError(null);
         setState(EMPTY_STATE);
         setHydrated(true);
@@ -676,6 +987,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return mutate(`/api/items/${id}`, "DELETE");
       },
 
+      importItems(rows, duplicateMode) {
+        return mutate<ImportSummary>(
+          "/api/items/import",
+          "POST",
+          { businessId: get().currentBusinessId, duplicateMode, rows },
+          (responseBody) => responseBody as ImportSummary
+        );
+      },
+
       addParty(input) {
         if (!input.name.trim())
           return Promise.resolve(fail("Enter a party name."));
@@ -716,27 +1036,94 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return mutate(`/api/staff/${id}`, "DELETE");
       },
 
-      addEntry(input) {
+      async addEntry(input) {
         const s = get();
         const businessId =
           s.session.role === "owner"
             ? s.currentBusinessId
             : s.staff.find((m) => m.id === s.session.staffId)?.businessId ??
               s.currentBusinessId;
-        return mutate<Entry>(
-          "/api/entries",
-          "POST",
-          {
+        const clientId = newClientId();
+        const payload = {
+          businessId,
+          type: input.type,
+          partyId: input.partyId,
+          lines: input.lines,
+          date: input.date ?? new Date().toISOString(),
+          ...(input.note ? { note: input.note } : {}),
+        };
+        // Only stock in/out queue offline (pure-inventory direction).
+        // Entry creation is generic via POST /api/entries, so removing
+        // other entry types later does not affect the queue.
+        const queueable =
+          input.type === "store_in" || input.type === "store_out";
+
+        const queueOffline = async (): Promise<Result<Entry>> => {
+          const user = userRef.current;
+          if (!user) return fail(NETWORK_ERROR);
+          const record: OutboxRecord = {
+            clientId,
+            userId: user.id,
+            payload,
+            recordedAt: new Date().toISOString(),
+            status: "pending",
+            attempts: 0,
+          };
+          await enqueueEntry(record);
+          await refreshOutbox();
+          void registerBackgroundSync();
+          showToast("Saved on this phone — will sync when online");
+          // No guessed number: server assigns it at sync.
+          return ok({
+            id: `pending:${clientId}`,
             businessId,
             type: input.type,
+            number: "Pending",
+            date: payload.date,
             partyId: input.partyId,
             lines: input.lines,
-            ...(input.date ? { date: input.date } : {}),
-            ...(input.note ? { note: input.note } : {}),
-            ...(input.number?.trim() ? { number: input.number.trim() } : {}),
-          },
-          created("entries", "entry")
-        );
+            addedBy:
+              s.session.role === "owner"
+                ? "Owner"
+                : (s.staff.find((m) => m.id === s.session.staffId)?.name ??
+                  user.displayName),
+            note: input.note ?? "",
+          });
+        };
+
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          if (!queueable)
+            return fail("Needs internet. Connect and try again.");
+          return queueOffline();
+        }
+
+        let res: ApiResponse;
+        try {
+          res = await api("/api/entries", {
+            method: "POST",
+            body: {
+              ...payload,
+              clientId,
+              ...(input.number?.trim()
+                ? { number: input.number.trim() }
+                : {}),
+            },
+          });
+        } catch {
+          // Connection dropped mid-save: queue instead of losing the entry.
+          // Same clientId, so if the server did receive it, sync dedupes.
+          if (queueable) return queueOffline();
+          return fail(NETWORK_ERROR);
+        }
+        if (res.status < 200 || res.status >= 300) {
+          if (res.status === 401) await refetch();
+          return fail(errorMessage(res));
+        }
+        const fresh = await refetch();
+        const entry =
+          fresh?.entries.find((e) => e.id === res.body?.entry?.id) ??
+          (res.body?.entry as Entry | undefined);
+        return ok(entry as Entry);
       },
 
       updateEntry(id, patch) {
@@ -748,8 +1135,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       deleteEntry(id) {
         return mutate(`/api/entries/${id}`, "DELETE");
       },
+
+      async discardQueuedEntry(clientId) {
+        await removeOutboxRecord(clientId);
+        await refreshOutbox();
+      },
+
+      async updateQueuedEntryQty(clientId, lines) {
+        const rows = await refreshOutbox();
+        const record = rows.find((r) => r.clientId === clientId);
+        if (!record) return;
+        await updateOutboxRecord({
+          ...record,
+          payload: { ...record.payload, lines },
+          status: "pending",
+          reason: undefined,
+          code: undefined,
+        });
+        await refreshOutbox();
+        void flushQueue();
+      },
     };
-  }, [refetch]);
+  }, [refetch, refreshOutbox, flushQueue, showToast]);
 
   const value = useMemo<StoreContextValue>(() => {
     const currentBusiness =
@@ -768,8 +1175,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       loadError,
       retryLoad,
+      online,
+      usingCache,
+      lastSyncAt,
+      outbox,
+      syncing,
+      syncNow,
+      toast,
+      dismissToast,
     };
-  }, [state, actions, hydrated, loadError, retryLoad, serverPermissions]);
+  }, [
+    state,
+    actions,
+    hydrated,
+    loadError,
+    retryLoad,
+    serverPermissions,
+    online,
+    usingCache,
+    lastSyncAt,
+    outbox,
+    syncing,
+    syncNow,
+    toast,
+    dismissToast,
+  ]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

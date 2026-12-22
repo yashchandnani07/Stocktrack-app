@@ -40,7 +40,7 @@ export const POST = handle(async (req) => {
       body.businessId &&
       body.businessId !== user.assignedBusinessId
     ) {
-      fail(403, "Staff can only work in their assigned warehouse.");
+      fail(403, "Staff can only work in their assigned warehouse.", "forbidden");
     }
     businessId = user.assignedBusinessId as string;
   } else {
@@ -58,20 +58,66 @@ export const POST = handle(async (req) => {
     typeof body.number === "string" && body.number.trim()
       ? body.number.trim()
       : null;
+  // Offline write-queue idempotency key (client-generated UUID).
+  const clientId =
+    typeof body.clientId === "string" && body.clientId.trim()
+      ? body.clientId.trim()
+      : null;
+  if (clientId && clientId.length > 128) fail(400, "Client id is not valid.");
+
   let date = new Date().toISOString();
   if (typeof body.date === "string" && body.date) {
     const parsed = new Date(body.date);
     if (Number.isNaN(parsed.getTime())) fail(400, "Date is not valid.");
-    date = parsed.toISOString();
+    // Device-recorded time is kept, but absurd future dates (clock skew on
+    // a phone that queued offline) are clamped to now.
+    date =
+      parsed.getTime() > Date.now() + 24 * 60 * 60 * 1000
+        ? new Date().toISOString()
+        : parsed.toISOString();
   }
 
   // addedBy is always forced server-side; client-sent values are ignored.
   const addedBy = isStaff ? (user.staffName ?? user.displayName) : "Owner";
 
-  const entry = await withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
     // Serialize all entry writes for this business: counter increment,
     // oversell check and inserts happen atomically under this lock.
     await client.query("select pg_advisory_xact_lock(hashtext($1))", [businessId]);
+
+    // Idempotent retry: this clientId already synced -> return the existing
+    // entry unchanged (stock counted once). Scoped to the same login; a
+    // clientId belonging to someone else is a plain conflict, no data leak.
+    if (clientId) {
+      const existing = await client.query(
+        "select * from entries where client_id = $1",
+        [clientId]
+      );
+      if (existing.rows.length) {
+        const row = existing.rows[0] as EntryRow & {
+          added_by_user_id: string | null;
+        };
+        if (row.added_by_user_id !== user.id) {
+          fail(409, "That entry already exists.", "duplicate");
+        }
+        const lineRows = await client.query(
+          "select item_id, qty, rate from entry_lines where entry_id = $1 order by id",
+          [row.id]
+        );
+        return {
+          duplicate: true,
+          entry: serializeEntry(
+            row,
+            lineRows.rows.map((l: { item_id: string; qty: string; rate: string }) => ({
+              itemId: l.item_id,
+              qty: num(l.qty),
+              rate: num(l.rate),
+            })),
+            isStaff
+          ),
+        };
+      }
+    }
 
     const biz = await client.query("select id from businesses where id = $1", [
       businessId,
@@ -147,9 +193,9 @@ export const POST = handle(async (req) => {
 
     const id = uid("entry");
     const inserted = await client.query(
-      `insert into entries (id, business_id, type, number, date, party_id, added_by, added_by_user_id, note)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
-      [id, businessId, type, number, date, partyId, addedBy, user.id, note]
+      `insert into entries (id, business_id, type, number, date, party_id, added_by, added_by_user_id, note, client_id)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
+      [id, businessId, type, number, date, partyId, addedBy, user.id, note, clientId]
     );
     for (const l of finalLines) {
       await client.query(
@@ -157,8 +203,14 @@ export const POST = handle(async (req) => {
         [id, l.itemId, l.qty, l.rate]
       );
     }
-    return serializeEntry(inserted.rows[0] as EntryRow, finalLines, isStaff);
+    return {
+      duplicate: false,
+      entry: serializeEntry(inserted.rows[0] as EntryRow, finalLines, isStaff),
+    };
   });
 
-  return NextResponse.json({ ok: true, value: entry, entry }, { status: 201 });
+  return NextResponse.json(
+    { ok: true, value: result.entry, entry: result.entry, duplicate: result.duplicate },
+    { status: result.duplicate ? 200 : 201 }
+  );
 });

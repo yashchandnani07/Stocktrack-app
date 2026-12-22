@@ -51,7 +51,7 @@ function BackLink() {
 function EntryDetail({ id }: { id: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { state, actions, permissions, currentStaff, hydrated } = useStore();
+  const { state, actions, permissions, currentStaff, hydrated, online } = useStore();
   const [voucherMode, setVoucherMode] = useState(
     () => searchParams.get("voucher") === "1"
   );
@@ -318,16 +318,22 @@ function EntryDetail({ id }: { id: string }) {
 
             {isOwner && (
               <>
-                <Button onClick={() => setEditing(true)} className="w-full">
+                <Button onClick={() => setEditing(true)} disabled={!online} className="w-full">
                   Edit entry
                 </Button>
                 <button
                   type="button"
+                  disabled={!online}
                   onClick={() => setConfirmDelete(true)}
                   className="w-full min-h-[48px] rounded-xl border border-danger/40 bg-card text-danger font-semibold text-[15px] active:bg-danger-soft"
                 >
                   Delete entry
                 </button>
+                {!online && (
+                  <p className="text-[13px] text-muted">
+                    Needs internet to make changes.
+                  </p>
+                )}
               </>
             )}
           </div>

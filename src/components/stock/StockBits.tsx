@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Card } from "@/components/ui";
 import { formatDate, formatQty } from "@/lib/format";
 import type { Item } from "@/lib/types";
-import type { ItemStockSummary } from "@/lib/store";
+import { isLowStock, type ItemStockSummary } from "@/lib/store";
 
 /** Big Stock In (green) / Stock Out (red) pair, used by owner and staff. */
 export function BigStockActions({ tall = false }: { tall?: boolean }) {
@@ -58,6 +58,7 @@ export function ItemCard({
   lastUpdated: string | null;
 }) {
   const out = summary.available <= 0;
+  const low = isLowStock(item, summary.available);
   const meta = [categoryName, item.barcode ? `Barcode ${item.barcode}` : null]
     .filter(Boolean)
     .join(" · ");
@@ -79,13 +80,17 @@ export function ItemCard({
         <div className="shrink-0 text-right">
           <p
             className={`font-serif text-[32px] leading-9 font-normal ${
-              out ? "text-danger" : "text-ink"
+              out ? "text-danger" : low ? "text-amber" : "text-ink"
             }`}
           >
             {formatQty(summary.available)}
           </p>
           <p className="text-[12px] font-semibold text-muted">
-            {out ? "Out of stock" : `Available · ${item.unit}`}
+            {out
+              ? "Out of stock"
+              : low
+                ? `Available · ${item.unit} · low`
+                : `Available · ${item.unit}`}
           </p>
         </div>
       </div>

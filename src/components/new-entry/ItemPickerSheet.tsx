@@ -41,7 +41,7 @@ export default function ItemPickerSheet({
   lines: DraftLine[];
   onDone: (lines: DraftLine[]) => void;
 }) {
-  const { state, actions, permissions } = useStore();
+  const { state, actions, permissions, online } = useStore();
   const isOwner = permissions.isOwner;
 
   // Draft edits live in the sheet until Done is tapped.
@@ -203,7 +203,7 @@ export default function ItemPickerSheet({
               onClick={() => setCategoryId(c.id)}
             />
           ))}
-          {isOwner && (
+          {isOwner && online && (
             <Chip
               label="+ Add category"
               active={false}
@@ -212,7 +212,7 @@ export default function ItemPickerSheet({
           )}
         </div>
 
-        {isOwner && showAddCategory && (
+        {isOwner && online && showAddCategory && (
           <div className="flex gap-2">
             <input
               value={newCategoryName}
@@ -328,7 +328,7 @@ export default function ItemPickerSheet({
         )}
 
         {/* Add new item (owner) */}
-        {isOwner &&
+        {isOwner && online &&
           (showAddItem ? (
             <div className="bg-card border border-line rounded-card p-4 space-y-3">
               <p className="text-[15px] font-bold text-ink">Add new item</p>

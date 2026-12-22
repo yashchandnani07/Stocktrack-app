@@ -30,9 +30,19 @@ create table if not exists items (
   opening_stock   numeric not null default 0,
   purchase_price  numeric not null default 0,
   sale_price      numeric not null default 0,
+  -- null = no low-stock alert. Low when 0 < available_stock <= threshold.
+  low_stock_threshold numeric
+    check (low_stock_threshold is null or low_stock_threshold >= 0),
   created_at      timestamptz not null default now()
 );
+-- For databases created before low_stock_threshold existed:
+alter table items add column if not exists low_stock_threshold numeric
+  check (low_stock_threshold is null or low_stock_threshold >= 0);
 create index if not exists items_business_idx on items (business_id);
+-- Item names are unique per business (case-insensitive), same style as
+-- categories. CSV import duplicate-matching relies on this.
+create unique index if not exists items_business_name_uidx
+  on items (business_id, lower(name));
 create index if not exists items_barcode_idx on items (business_id, barcode);
 
 create table if not exists parties (
@@ -96,6 +106,12 @@ create table if not exists entries (
 -- For databases created before added_by_user_id existed:
 alter table entries add column if not exists added_by_user_id
   text references users(id) on delete set null;
+-- Offline write-queue idempotency: client-generated UUID per queued entry.
+-- Re-submitting the same client_id returns the existing entry (no double
+-- stock). Null for entries created without a client id (older clients).
+alter table entries add column if not exists client_id text;
+create unique index if not exists entries_client_id_uidx
+  on entries (client_id) where client_id is not null;
 create index if not exists entries_business_date_idx on entries (business_id, date desc);
 create index if not exists entries_added_by_user_idx on entries (added_by_user_id);
 

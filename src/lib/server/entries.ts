@@ -141,12 +141,20 @@ export function checkOversell(
     if (qty > avail + 1e-9) {
       const item = items.get(itemId);
       if (isStaff) {
+        // Staff-safe: no available quantity, in message or details.
         fail(
           409,
-          `Not enough stock of ${item?.name}. Please check the quantity or ask the owner.`
+          `Not enough stock of ${item?.name}. Please check the quantity or ask the owner.`,
+          "oversell",
+          { itemId }
         );
       }
-      fail(409, `Only ${avail} ${item?.unit ?? "Piece"} of ${item?.name} in stock.`);
+      fail(
+        409,
+        `Only ${avail} ${item?.unit ?? "Piece"} of ${item?.name} in stock.`,
+        "oversell",
+        { itemId, available: avail, requested: qty }
+      );
     }
   }
 }
@@ -160,6 +168,7 @@ export interface EntryRow {
   party_id: string | null;
   added_by: string;
   note: string;
+  client_id?: string | null;
 }
 
 export function serializeEntry(

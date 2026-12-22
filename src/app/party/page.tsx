@@ -26,7 +26,7 @@ const FILTERS: { key: Filter; label: string }[] = [
 ];
 
 export default function PartyPage() {
-  const { state, actions, permissions, currentBusiness, hydrated } = useStore();
+  const { state, actions, permissions, currentBusiness, hydrated, online } = useStore();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [addOpen, setAddOpen] = useState(false);
@@ -54,7 +54,7 @@ export default function PartyPage() {
         title="Party"
         subtitle={`${parties.length} ${parties.length === 1 ? "party" : "parties"} · ${currentBusiness.name}`}
         right={
-          <Button onClick={() => setAddOpen(true)} className="shrink-0">
+          <Button onClick={() => setAddOpen(true)} disabled={!online} className="shrink-0">
             <svg
               width="18"
               height="18"
@@ -73,6 +73,9 @@ export default function PartyPage() {
       />
 
       <div className="px-4 space-y-3">
+        {!online && (
+          <p className="text-[13px] text-muted">Needs internet to make changes.</p>
+        )}
         <BusinessSwitcher />
 
         <SearchInput
@@ -99,7 +102,7 @@ export default function PartyPage() {
               message={`Add the suppliers and customers you buy from and sell to in ${currentBusiness.name}.`}
             />
             <div className="px-5 pb-5 -mt-6">
-              <Button onClick={() => setAddOpen(true)} className="w-full">
+              <Button onClick={() => setAddOpen(true)} disabled={!online} className="w-full">
                 Add Party
               </Button>
             </div>

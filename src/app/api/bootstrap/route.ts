@@ -38,7 +38,7 @@ async function ownerBootstrap(user: AuthUser) {
       query<CategoryRow>("select id, business_id, name from categories order by name"),
       query<Record<string, unknown>>(
         `select i.id, i.business_id, i.category_id, i.name, i.barcode, i.unit,
-                i.opening_stock, i.purchase_price, i.sale_price, i.created_at,
+                i.opening_stock, i.purchase_price, i.sale_price, i.low_stock_threshold, i.created_at,
                 coalesce(sum(case when e.type in ('purchase','store_in') then l.qty end), 0) as total_in,
                 coalesce(sum(case when e.type in ('sale','store_out') then l.qty end), 0) as total_out
            from items i
@@ -85,6 +85,10 @@ async function ownerBootstrap(user: AuthUser) {
         openingStock,
         purchasePrice: num(i.purchase_price),
         salePrice: num(i.sale_price),
+        lowStockThreshold:
+          i.low_stock_threshold === null || i.low_stock_threshold === undefined
+            ? null
+            : num(i.low_stock_threshold),
         createdAt: iso(i.created_at),
         totalIn,
         totalOut,
@@ -147,7 +151,7 @@ async function staffBootstrap(user: AuthUser) {
         "select id, business_id, name from categories where business_id = $1 order by name",
         [businessId]
       ),
-      // No price/stock columns selected at all for staff.
+      // No price/stock/threshold columns selected at all for staff.
       query<Record<string, unknown>>(
         `select id, business_id, category_id, name, barcode, unit
            from items where business_id = $1 order by name`,

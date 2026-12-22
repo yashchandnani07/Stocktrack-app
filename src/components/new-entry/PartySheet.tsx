@@ -34,7 +34,7 @@ export default function PartySheet({
   selectedId: string | null;
   onSelect: (partyId: string | null) => void;
 }) {
-  const { state, actions, permissions } = useStore();
+  const { state, actions, permissions, online } = useStore();
   const [search, setSearch] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState("");
@@ -145,7 +145,7 @@ export default function PartySheet({
           )}
         </div>
 
-        {permissions.isOwner &&
+        {permissions.isOwner && online &&
           (showAdd ? (
             <div className="bg-card border border-line rounded-card p-4 space-y-3">
               <p className="text-[15px] font-bold text-ink">Add new party</p>
