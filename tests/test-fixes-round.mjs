@@ -1,8 +1,9 @@
 // StockTrack fixes round — draft entry, full-page search, font size,
 // themes. 390px, seeded test DB (see tests/README.md).
 //
-// Covers: entry search is the page (rows name+unit, qty box right, no
-// available stock/category), search priority (added item not pinned,
+// Covers: entry search is the page (owner rows name + available
+// qty/unit, qty box right, no category; staff rows unit-only), search
+// priority (added item not pinned,
 // qty shown in place), draft autosave/restore across Back + reload +
 // type toggle, discard with confirm, draft cleared on logout (no leak
 // to staff), font size options persisted per user + Extra Large
@@ -108,8 +109,9 @@ try {
   await waitForDomStable(page);
   let t = await body();
   check(
-    "entry page: search list is the page, no available stock/category",
-    t.includes("Bamerica") && t.includes("tmetal car 350") &&
+    "entry page: search list is the page, owner rows show available qty + unit, no category",
+    /Bamerica\s*\n11 Piece/.test(t) &&
+      /tmetal car 350\s*\n21 Piece/.test(t) &&
       !/Available stock/i.test(t) && !/All Items/.test(t) &&
       !t.includes("Add category") && /entry details/i.test(t)
   );
@@ -232,9 +234,11 @@ try {
   await waitForDomStable(page);
   t = await body();
   check(
-    "staff after owner logout: no draft leak",
+    "staff after owner logout: no draft leak, rows unit-only (no available qty)",
     !t.includes("Draft restored") &&
       (await qtyBox("Bamerica").inputValue()) === "" &&
+      /Bamerica\s*\nPiece\b/.test(t) &&
+      !/\d[\d,]* Piece/.test(t) &&
       !/Available stock/i.test(t)
   );
 

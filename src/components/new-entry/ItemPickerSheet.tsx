@@ -9,7 +9,8 @@ import { linesQtyTotal, parseNum, type DraftLine } from "./shared";
 /**
  * Full-page item picker (used by Edit Entry; the new-entry screen has
  * the same search list inline as the whole page). Rows carry the
- * quantity box on the right — no available stock, no category.
+ * quantity box on the right — owner rows show available qty + unit
+ * under the name (staff: unit only), no category.
  * Edits stay local until Done; closing discards them.
  */
 export default function ItemPickerSheet({

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
+import { formatQty } from "@/lib/format";
 import type { Item } from "@/lib/types";
 import {
   Button,
@@ -15,14 +16,20 @@ import { makeLine, parseNum, type DraftLine } from "./shared";
 
 /**
  * Full-page item search list for Stock In/Out (and the edit-entry
- * picker). Each row is minimal: item name + unit on the left, a big
- * quantity box on the right. Type the quantity directly in the row —
- * qty > 0 marks the item selected, clearing/zero unselects it.
+ * picker). Each row is minimal: item name + sub-line on the left, a
+ * big quantity box on the right. Type the quantity directly in the
+ * row — qty > 0 marks the item selected, clearing/zero unselects it.
  *
- * Deliberately NOT shown here (owner and staff alike): available
- * stock, category. Search results are only the matches, in relevance
- * then name order — already-added items appear in place with their
- * quantity filled in, never pinned above the results.
+ * Sub-line: the OWNER sees the item's current available quantity in
+ * this warehouse ("12 Piece", "0 Piece" when out) so they know what
+ * is on hand while entering; it is the stock as-is and does not
+ * project the typed quantity into it. STAFF must never see inventory
+ * quantities, so their rows keep the unit only ("Piece") — and the
+ * staff bootstrap payload carries no stock fields to show anyway
+ * (see server/bootstrap.ts). Category is not shown. Search results
+ * are only the matches, in relevance then name order — already-added
+ * items appear in place with their quantity filled in, never pinned
+ * above the results.
  */
 
 function relevance(item: Item, q: string): number {
@@ -191,8 +198,11 @@ export default function ItemSearchList({
                     <span className="block truncate text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold leading-snug text-ink">
                       {item.name}
                     </span>
-                    <span className="block text-[length:calc(12px_*_var(--st-font-scale,1))] text-muted">
-                      {item.unit}
+                    <span className="block truncate text-[length:calc(12px_*_var(--st-font-scale,1))] text-muted">
+                      {permissions.canViewInventory &&
+                      typeof item.availableStock === "number"
+                        ? `${formatQty(item.availableStock)} ${item.unit}`
+                        : item.unit}
                     </span>
                   </span>
                 </button>
