@@ -352,10 +352,59 @@ function NewEntryForm() {
   }
 
   const detailsSummary = [
-    party ? party.name : "Select party",
+    // Stock Out shows the party selector up front (below), so the
+    // collapsed row only carries date + number there.
+    ...(entryType === "store_out"
+      ? []
+      : [party ? party.name : "Select party"]),
     date === toDateInputValue(new Date()) ? "Today" : date,
     entryNumber,
   ].join(" · ");
+
+  const partySelector = (label: string) => (
+    <div>
+      <span className="mb-1.5 block text-sm font-semibold text-ink">
+        {label}
+      </span>
+      <button
+        onClick={() => setPartySheetOpen(true)}
+        aria-label={party ? `Party: ${party.name}` : "Select party"}
+        className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 text-left active:bg-paper"
+      >
+        <span
+          className={`truncate text-[length:calc(15px_*_var(--st-font-scale,1))] ${
+            party ? "font-semibold text-ink" : "text-faint"
+          }`}
+        >
+          {party ? party.name : "Select party"}
+        </span>
+        <svg
+          className="shrink-0 text-faint"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+      </button>
+      {party && (
+        <button
+          onClick={() => {
+            markDirty();
+            setPartyId(null);
+          }}
+          className="min-h-[40px] text-sm font-semibold text-muted"
+        >
+          Clear party
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <div className="px-4 pt-4">
@@ -460,7 +509,17 @@ function NewEntryForm() {
           )}
         </div>
 
-        {/* Party / date / number, collapsed so items get the page. */}
+        {/* Stock Out: party / destination up front — who the goods
+            are going to matters for the receiver check, so it is not
+            buried in the collapsed details. Still optional. */}
+        {entryType === "store_out" && (
+          <div className="rounded-card border border-line bg-card px-4 py-3.5">
+            {partySelector("Party / destination (optional)")}
+          </div>
+        )}
+
+        {/* Date / number (and party for Stock In), collapsed so
+            items get the page. */}
         <div className="rounded-card border border-line bg-card">
           <button
             onClick={() => setDetailsOpen((v) => !v)}
@@ -562,48 +621,7 @@ function NewEntryForm() {
                   </span>
                 )}
               </div>
-              <div>
-                <span className="mb-1.5 block text-sm font-semibold text-ink">
-                  Party (optional)
-                </span>
-                <button
-                  onClick={() => setPartySheetOpen(true)}
-                  aria-label={party ? `Party: ${party.name}` : "Select party"}
-                  className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 text-left active:bg-paper"
-                >
-                  <span
-                    className={`truncate text-[length:calc(15px_*_var(--st-font-scale,1))] ${
-                      party ? "font-semibold text-ink" : "text-faint"
-                    }`}
-                  >
-                    {party ? party.name : "Select party"}
-                  </span>
-                  <svg
-                    className="shrink-0 text-faint"
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M9 6l6 6-6 6" />
-                  </svg>
-                </button>
-              </div>
-              {party && (
-                <button
-                  onClick={() => {
-                    markDirty();
-                    setPartyId(null);
-                  }}
-                  className="min-h-[40px] text-sm font-semibold text-muted"
-                >
-                  Clear party
-                </button>
-              )}
+              {entryType === "store_in" && partySelector("Party (optional)")}
             </div>
           )}
         </div>

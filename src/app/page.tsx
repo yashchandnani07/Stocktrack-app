@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import BusinessSwitcher from "@/components/BusinessSwitcher";
+import CheckBadge, { CheckAction } from "@/components/entry/CheckBadge";
 import { Card, Chip, EmptyState, SearchInput } from "@/components/ui";
 import { BigStockActions, ItemCard } from "@/components/stock/StockBits";
 import {
@@ -228,12 +229,15 @@ export default function StockHomePage() {
                   const more =
                     e.lines.length > 1 ? ` +${e.lines.length - 1} more` : "";
                   return (
-                    <Link
+                    <div
                       key={e.id}
-                      href="/entry"
-                      className="flex items-center justify-between gap-3 px-4 py-3.5 min-h-[60px] active:bg-paper"
+                      className="flex items-center justify-between gap-3 px-4 py-3.5 min-h-[60px]"
                     >
-                      <div className="min-w-0">
+                      <Link
+                        href={`/entry/${e.id}`}
+                        aria-label={`Open ${ENTRY_TYPE_LABEL[e.type]} ${e.number}`}
+                        className="min-w-0 flex-1 active:opacity-70"
+                      >
                         <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink truncate">
                           {ENTRY_TYPE_LABEL[e.type]} · {e.number}
                         </p>
@@ -244,11 +248,26 @@ export default function StockHomePage() {
                         <p className="text-[length:calc(12px_*_var(--st-font-scale,1))] text-faint">
                           {formatDateTime(e.date)}
                         </p>
-                      </div>
-                      <span className="text-faint shrink-0">
-                        <Chevron dir="right" />
-                      </span>
-                    </Link>
+                        {e.type === "store_out" && e.check && (
+                          <span className="mt-1.5 block">
+                            <CheckBadge check={e.check} />
+                          </span>
+                        )}
+                      </Link>
+                      {e.type === "store_out" &&
+                      !e.check &&
+                      permissions.canCheckEntries ? (
+                        <CheckAction
+                          entryId={e.id}
+                          entryNumber={e.number}
+                          check={e.check}
+                        />
+                      ) : (
+                        <span className="text-faint shrink-0">
+                          <Chevron dir="right" />
+                        </span>
+                      )}
+                    </div>
                   );
                 })}
               </Card>

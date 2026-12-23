@@ -1,6 +1,6 @@
 import type { PoolClient } from "@neondatabase/serverless";
 import { fail, iso, num } from "./http";
-import type { EntryType } from "@/lib/types";
+import type { EntryCheckSummary, EntryType } from "@/lib/types";
 
 export const ENTRY_TYPES: EntryType[] = ["store_in", "store_out"];
 
@@ -331,7 +331,12 @@ export interface EntryRow {
   client_id?: string | null;
 }
 
-export function serializeEntry(row: EntryRow, lines: LineInput[]) {
+export function serializeEntry(
+  row: EntryRow,
+  lines: LineInput[],
+  /** Latest transfer-check summaries by entry id (bootstrap only). */
+  checks?: Map<string, EntryCheckSummary>
+) {
   return {
     id: row.id,
     businessId: row.business_id,
@@ -345,5 +350,11 @@ export function serializeEntry(row: EntryRow, lines: LineInput[]) {
     })),
     addedBy: row.added_by,
     note: row.note ?? "",
+    // Stock Out only: latest check summary, or null = not checked.
+    // Omitted entirely when the caller has no check data (entry
+    // create/edit responses), so the client keeps its known summary.
+    ...(checks && row.type === "store_out"
+      ? { check: checks.get(row.id) ?? null }
+      : {}),
   };
 }

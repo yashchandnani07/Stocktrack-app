@@ -10,6 +10,7 @@ import {
   ErrorBanner,
   Sheet,
 } from "@/components/ui";
+import CheckBadge from "@/components/entry/CheckBadge";
 import PartyFormSheet from "@/components/party/PartyFormSheet";
 import {
   Loading,
@@ -219,6 +220,11 @@ export default function PartyDetailPage({
                         <p className="text-sm text-muted mt-1 break-words">
                           {itemsSummary(entry)}
                         </p>
+                        {entry.type === "store_out" && (
+                          <span className="mt-2 block">
+                            <CheckBadge check={entry.check} showDifferences />
+                          </span>
+                        )}
                       </div>
                       <div className="shrink-0 flex items-center gap-1">
                         <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">

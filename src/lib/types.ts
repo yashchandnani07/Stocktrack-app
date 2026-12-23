@@ -73,6 +73,53 @@ export interface Entry {
   lines: EntryLine[];
   addedBy: string; // staff/owner name
   note: string;
+  /**
+   * Latest transfer check (Stock Out only). Null = not checked yet.
+   * Absent on Stock In entries and in caches from before this feature.
+   */
+  check?: EntryCheckSummary | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Transfer checker: receiver verification of a Stock Out entry.       */
+/* A check records what actually arrived; it never creates a Stock    */
+/* In entry and never changes stock. Re-checking keeps history; the    */
+/* latest check wins.                                                  */
+/* ------------------------------------------------------------------ */
+
+export type EntryCheckStatus = "matched" | "mismatch";
+
+/** One item in a check: what was sent vs what was received. */
+export interface EntryCheckLine {
+  itemId: ID;
+  name: string;
+  unit: string;
+  /** Snapshot of the entry line qty at check time. 0 = extra item. */
+  sentQty: number;
+  receivedQty: number;
+  /** receivedQty - sentQty: negative = short, positive = extra. */
+  diff: number;
+}
+
+/** Latest-check summary carried on the entry (badge + short/extra list). */
+export interface EntryCheckSummary {
+  status: EntryCheckStatus;
+  checkedBy: string;
+  checkedAt: string; // ISO datetime
+  /** Total quantity short across items (0 when matched). */
+  shortQty: number;
+  /** Total quantity extra across items (0 when matched). */
+  extraQty: number;
+  /** Only the items that differ (empty when matched). */
+  differences: EntryCheckLine[];
+}
+
+/** One full check record, with every line (history + detail screens). */
+export interface EntryCheckDetail extends EntryCheckSummary {
+  id: ID;
+  entryId: ID;
+  /** Every checked line, matched ones included. */
+  lines: EntryCheckLine[];
 }
 
 export type SessionRole = "owner" | "staff";
