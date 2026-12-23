@@ -78,15 +78,15 @@ export default function PendingEntries({
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-[15px] font-bold text-ink">
+                    <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">
                       {ENTRY_TYPE_LABEL[record.payload.type]} · Pending
                     </p>
-                    <p className="text-[13px] text-muted mt-0.5">
+                    <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted mt-0.5">
                       {formatDateTime(record.payload.date)}
                     </p>
                   </div>
                   <span
-                    className={`shrink-0 text-[12px] font-semibold ${
+                    className={`shrink-0 text-[length:calc(12px_*_var(--st-font-scale,1))] font-semibold ${
                       failed ? "text-danger" : "text-muted"
                     }`}
                   >
@@ -109,7 +109,7 @@ export default function PendingEntries({
                   ))}
                 </div>
                 {failed && record.reason && (
-                  <p className="mt-2 text-[13px] font-medium text-danger">
+                  <p className="mt-2 text-[length:calc(13px_*_var(--st-font-scale,1))] font-medium text-danger">
                     {record.reason}
                   </p>
                 )}
@@ -168,7 +168,7 @@ export default function PendingEntries({
               ))}
             </div>
 
-            <p className="text-[13px] text-muted">
+            <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
               Entry slip is available after this entry syncs.
             </p>
 
@@ -216,7 +216,7 @@ export default function PendingEntries({
               </div>
             )}
             {!permissions.isOwner && selected.status === "failed" && (
-              <p className="text-[13px] text-muted">
+              <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
                 If you are not sure, ask the owner before changing the
                 quantity.
               </p>

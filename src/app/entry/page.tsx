@@ -169,7 +169,7 @@ export default function EntryPage() {
       {isOwner && (
         <div className="grid grid-cols-2 gap-3 px-4 mt-4">
           <Card className="p-4">
-            <p className="text-[13px] font-semibold text-muted">
+            <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] font-semibold text-muted">
               {monthName(now)} Stock In qty
             </p>
             <p className="text-xl font-bold text-ink mt-1 tabular-nums">
@@ -177,7 +177,7 @@ export default function EntryPage() {
             </p>
           </Card>
           <Card className="p-4">
-            <p className="text-[13px] font-semibold text-muted">
+            <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] font-semibold text-muted">
               {monthName(now)} Stock Out qty
             </p>
             <p className="text-xl font-bold text-ink mt-1 tabular-nums">
@@ -197,7 +197,7 @@ export default function EntryPage() {
           />
         ))}
       </div>
-      <p className="px-4 mt-2 text-[13px] text-muted">
+      <p className="px-4 mt-2 text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
         {rangeLabel} · {entries.length}{" "}
         {entries.length === 1 ? "entry" : "entries"}
       </p>
@@ -272,7 +272,7 @@ export default function EntryPage() {
               <>
                 <Link
                   href="/entry/new?type=store_in"
-                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-onaccent font-semibold text-[length:calc(15px_*_var(--st-font-scale,1))] inline-flex items-center justify-center active:bg-accent-dark"
                 >
                   Stock In
                 </Link>
@@ -280,7 +280,7 @@ export default function EntryPage() {
                   type="button"
                   aria-label="New entry"
                   onClick={() => setSheetOpen(true)}
-                  className="shrink-0 w-[52px] h-[52px] rounded-full bg-white text-black flex items-center justify-center active:opacity-90"
+                  className="shrink-0 w-[52px] h-[52px] rounded-full bg-ink text-paper flex items-center justify-center active:opacity-90"
                 >
                   <svg
                     width="24"
@@ -297,7 +297,7 @@ export default function EntryPage() {
                 </button>
                 <Link
                   href="/entry/new?type=store_out"
-                  className="flex-1 min-h-[52px] rounded-xl bg-[#BE3A34] text-white font-semibold text-[15px] inline-flex items-center justify-center active:opacity-90"
+                  className="flex-1 min-h-[52px] rounded-xl bg-out text-white font-semibold text-[length:calc(15px_*_var(--st-font-scale,1))] inline-flex items-center justify-center active:opacity-90"
                 >
                   Stock Out
                 </Link>
@@ -306,13 +306,13 @@ export default function EntryPage() {
               <>
                 <Link
                   href="/entry/new?type=store_in"
-                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                  className="flex-1 min-h-[52px] rounded-xl bg-accent text-onaccent font-semibold text-[length:calc(15px_*_var(--st-font-scale,1))] inline-flex items-center justify-center active:bg-accent-dark"
                 >
                   Stock In
                 </Link>
                 <Link
                   href="/entry/new?type=store_out"
-                  className="flex-1 min-h-[52px] rounded-xl bg-[#BE3A34] text-white font-semibold text-[15px] inline-flex items-center justify-center active:opacity-90"
+                  className="flex-1 min-h-[52px] rounded-xl bg-out text-white font-semibold text-[length:calc(15px_*_var(--st-font-scale,1))] inline-flex items-center justify-center active:opacity-90"
                 >
                   Stock Out
                 </Link>
@@ -332,10 +332,10 @@ export default function EntryPage() {
               className="flex items-center justify-between gap-3 min-h-[60px] px-4 rounded-xl bg-card border border-line active:bg-paper"
             >
               <span>
-                <span className="block text-[15px] font-bold text-ink">
+                <span className="block text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">
                   {ENTRY_TYPE_LABEL[option.type]}
                 </span>
-                <span className="block text-[13px] text-muted">{option.hint}</span>
+                <span className="block text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">{option.hint}</span>
               </span>
               <svg
                 width="18"

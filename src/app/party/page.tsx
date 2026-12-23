@@ -64,7 +64,7 @@ export default function PartyPage() {
         <BusinessSwitcher />
 
         {!online && (
-          <p className="text-[13px] text-muted">Needs internet to make changes.</p>
+          <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">Needs internet to make changes.</p>
         )}
 
         <SearchInput
@@ -101,7 +101,7 @@ export default function PartyPage() {
                   <Card className="p-4 active:bg-paper">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-[16px] font-bold text-ink truncate">
+                        <p className="text-[length:calc(16px_*_var(--st-font-scale,1))] font-bold text-ink truncate">
                           {party.name}
                         </p>
                         <p className="text-sm text-muted mt-0.5">
@@ -112,11 +112,11 @@ export default function PartyPage() {
 
                     <div className="mt-3 pt-3 border-t border-line grid grid-cols-3 gap-2">
                       <div className="min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">
+                        <p className="text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint">
                           Stock In qty
                         </p>
                         <p
-                          className={`text-[15px] font-bold truncate ${
+                          className={`text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold truncate ${
                             stats.qtyIn > 0 ? "text-ink" : "text-faint"
                           }`}
                         >
@@ -124,11 +124,11 @@ export default function PartyPage() {
                         </p>
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">
+                        <p className="text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint">
                           Stock Out qty
                         </p>
                         <p
-                          className={`text-[15px] font-bold truncate ${
+                          className={`text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold truncate ${
                             stats.qtyOut > 0 ? "text-ink" : "text-faint"
                           }`}
                         >
@@ -136,11 +136,11 @@ export default function PartyPage() {
                         </p>
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">
+                        <p className="text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint">
                           Entries
                         </p>
                         <p
-                          className={`text-[15px] font-bold ${
+                          className={`text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold ${
                             stats.entryCount > 0 ? "text-ink" : "text-faint"
                           }`}
                         >

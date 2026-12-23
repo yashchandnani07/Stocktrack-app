@@ -23,22 +23,22 @@ function BackHeader({ subtitle }: { subtitle?: string }) {
     <header className="px-4 pt-5">
       <Link
         href="/"
-        className="inline-flex items-center gap-1 min-h-[44px] -ml-1 px-1 text-[15px] font-bold text-accent active:opacity-70"
+        className="inline-flex items-center gap-1 min-h-[44px] -ml-1 px-1 text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-accent active:opacity-70"
       >
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M14.5 5.5L8 12l6.5 6.5" />
         </svg>
         Stock
       </Link>
-      <h1 className="text-[32px] leading-9 font-normal text-ink mt-1">Reports</h1>
+      <h1 className="text-[length:calc(32px_*_var(--st-font-scale,1))] leading-9 font-normal text-ink mt-1">Reports</h1>
       {subtitle && <p className="text-sm text-muted mt-0.5">{subtitle}</p>}
     </header>
   );
 }
 
 const thClass =
-  "px-1.5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap";
-const tdClass = "px-1.5 py-3 text-[13px] text-ink break-words";
+  "px-1.5 py-2.5 text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint whitespace-nowrap";
+const tdClass = "px-1.5 py-3 text-[length:calc(13px_*_var(--st-font-scale,1))] text-ink break-words";
 
 export default function ReportsPage() {
   const { state, permissions, currentBusiness, hydrated } = useStore();
@@ -205,9 +205,9 @@ export default function ReportsPage() {
               <button
                 key={p.id}
                 onClick={() => setPreset(p.id)}
-                className={`min-h-[44px] px-1 rounded-full text-[13px] font-semibold whitespace-nowrap border transition-colors ${
+                className={`min-h-[44px] px-1 rounded-full text-[length:calc(13px_*_var(--st-font-scale,1))] font-semibold whitespace-nowrap border transition-colors ${
                   preset === p.id
-                    ? "bg-white text-black border-white"
+                    ? "bg-ink text-paper border-ink"
                     : "bg-card text-muted border-line active:bg-paper"
                 }`}
               >
@@ -215,38 +215,38 @@ export default function ReportsPage() {
               </button>
             ))}
           </div>
-          <p className="text-[13px] font-semibold text-muted">{range.label}</p>
+          <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] font-semibold text-muted">{range.label}</p>
         </section>
 
         {/* Totals for the selected range */}
         <section>
-          <h2 className="text-[16px] font-bold text-ink mb-2">
+          <h2 className="text-[length:calc(16px_*_var(--st-font-scale,1))] font-bold text-ink mb-2">
             Summary for this period
           </h2>
           <Card className="p-4">
             <div className="grid grid-cols-3 gap-3">
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
+                <p className="text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
                   Stock In qty
                 </p>
-                <p className="font-serif text-[24px] leading-7 font-normal text-ink mt-1 break-words">
+                <p className="font-serif text-[length:calc(24px_*_var(--st-font-scale,1))] leading-7 font-normal text-ink mt-1 break-words">
                   {formatQty(summary.qtyIn)}
                 </p>
               </div>
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
+                <p className="text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
                   Stock Out qty
                 </p>
-                <p className="font-serif text-[24px] leading-7 font-normal text-ink mt-1 break-words">
+                <p className="font-serif text-[length:calc(24px_*_var(--st-font-scale,1))] leading-7 font-normal text-ink mt-1 break-words">
                   {formatQty(summary.qtyOut)}
                 </p>
               </div>
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
+                <p className="text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
                   Net qty
                 </p>
                 <p
-                  className={`font-serif text-[24px] leading-7 font-normal mt-1 break-words ${
+                  className={`font-serif text-[length:calc(24px_*_var(--st-font-scale,1))] leading-7 font-normal mt-1 break-words ${
                     summary.netQty < 0 ? "text-danger" : "text-accent"
                   }`}
                 >
@@ -259,12 +259,12 @@ export default function ReportsPage() {
             <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-line">
               {ENTRY_TYPES.map((t) => (
                 <div key={t} className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
+                  <p className="text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
                     {ENTRY_TYPE_LABEL[t]}
                   </p>
-                  <p className="font-serif text-[22px] font-normal text-ink mt-0.5">
+                  <p className="font-serif text-[length:calc(22px_*_var(--st-font-scale,1))] font-normal text-ink mt-0.5">
                     {formatQty(entryCounts[t])}
-                    <span className="text-[12px] font-semibold text-muted">
+                    <span className="text-[length:calc(12px_*_var(--st-font-scale,1))] font-semibold text-muted">
                       {" "}
                       {entryCounts[t] === 1 ? "entry" : "entries"}
                     </span>
@@ -277,8 +277,8 @@ export default function ReportsPage() {
 
         {/* Item-wise current stock */}
         <section>
-          <h2 className="text-[16px] font-bold text-ink">Stock by item</h2>
-          <p className="text-[13px] text-muted mt-0.5 mb-2">
+          <h2 className="text-[length:calc(16px_*_var(--st-font-scale,1))] font-bold text-ink">Stock by item</h2>
+          <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted mt-0.5 mb-2">
             Current stock quantity, all time.
           </p>
           {itemRows.length === 0 ? (
@@ -311,7 +311,7 @@ export default function ReportsPage() {
                       <tr key={row.item.id}>
                         <td className={`${tdClass} whitespace-normal break-words pl-3`}>
                           <span className="font-semibold">{row.item.name}</span>
-                          <span className="block text-[12px] text-muted">
+                          <span className="block text-[length:calc(12px_*_var(--st-font-scale,1))] text-muted">
                             {categoryName(row.item.categoryId)} · {row.item.unit}
                           </span>
                         </td>
@@ -352,8 +352,8 @@ export default function ReportsPage() {
 
         {/* Category-wise current stock */}
         <section>
-          <h2 className="text-[16px] font-bold text-ink">Stock by category</h2>
-          <p className="text-[13px] text-muted mt-0.5 mb-2">
+          <h2 className="text-[length:calc(16px_*_var(--st-font-scale,1))] font-bold text-ink">Stock by category</h2>
+          <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted mt-0.5 mb-2">
             Current stock quantity, all time.
           </p>
           {categoryRows.length === 0 ? (
@@ -408,10 +408,10 @@ export default function ReportsPage() {
 
         {/* Quantity movement by category for the selected period */}
         <section>
-          <h2 className="text-[16px] font-bold text-ink">
+          <h2 className="text-[length:calc(16px_*_var(--st-font-scale,1))] font-bold text-ink">
             Movement by category
           </h2>
-          <p className="text-[13px] text-muted mt-0.5 mb-2">
+          <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted mt-0.5 mb-2">
             Quantity in and out for this period.
           </p>
           {categoryMovement.length === 0 ? (

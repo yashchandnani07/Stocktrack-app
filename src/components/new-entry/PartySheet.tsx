@@ -93,7 +93,7 @@ export default function PartySheet({
             className="w-full min-h-[52px] px-4 flex items-center gap-3 text-left active:bg-paper"
           >
             <Radio checked={selectedId === null} />
-            <span className="text-[15px] font-medium text-muted">No party</span>
+            <span className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-medium text-muted">No party</span>
           </button>
           {parties.map((party) => (
             <button
@@ -103,11 +103,11 @@ export default function PartySheet({
             >
               <Radio checked={selectedId === party.id} />
               <span className="flex-1 min-w-0">
-                <span className="block text-[15px] font-semibold text-ink truncate">
+                <span className="block text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink truncate">
                   {party.name}
                 </span>
                 {permissions.isOwner && online && party.phone && (
-                  <span className="block text-[13px] text-muted">
+                  <span className="block text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
                     {party.phone}
                   </span>
                 )}
@@ -129,7 +129,7 @@ export default function PartySheet({
         {permissions.isOwner &&
           (showAdd ? (
             <div className="bg-card border border-line rounded-card p-4 space-y-3">
-              <p className="text-[15px] font-bold text-ink">Add new party</p>
+              <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">Add new party</p>
               <Field label="Name">
                 <input
                   value={name}

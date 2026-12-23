@@ -111,7 +111,7 @@ export default function OfflineStatus() {
           type="button"
           onClick={syncNow}
           aria-label={`${statusText}. Tap to sync now.`}
-          className="sticky top-0 z-40 w-full bg-ink text-paper text-[13px] font-medium text-center px-4 py-2 print:hidden"
+          className="sticky top-0 z-40 w-full bg-ink text-paper text-[length:calc(13px_*_var(--st-font-scale,1))] font-medium text-center px-4 py-2 print:hidden"
         >
           {statusText}
         </button>

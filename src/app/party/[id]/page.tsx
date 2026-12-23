@@ -63,7 +63,7 @@ export default function PartyDetailPage({
             <div className="px-5 pb-5 -mt-6">
               <Link
                 href="/party"
-                className="w-full min-h-[48px] px-5 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                className="w-full min-h-[48px] px-5 rounded-xl bg-accent text-onaccent font-semibold text-[length:calc(15px_*_var(--st-font-scale,1))] inline-flex items-center justify-center active:bg-accent-dark"
               >
                 Back to Party list
               </Link>
@@ -112,14 +112,14 @@ export default function PartyDetailPage({
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-[30px] leading-9 font-normal text-ink break-words">
+                <h1 className="text-[length:calc(30px_*_var(--st-font-scale,1))] leading-9 font-normal text-ink break-words">
                   {party.name}
                 </h1>
               </div>
               {party.phone ? (
                 <a
                   href={`tel:${party.phone.replace(/[^\d+]/g, "")}`}
-                  className="mt-1 inline-flex items-center gap-1.5 min-h-[32px] text-[15px] font-semibold text-accent active:opacity-70"
+                  className="mt-1 inline-flex items-center gap-1.5 min-h-[32px] text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-accent active:opacity-70"
                 >
                   <svg
                     width="16"
@@ -154,14 +154,14 @@ export default function PartyDetailPage({
         <div className="grid grid-cols-2 gap-3">
           <Link
             href={`/entry/new?type=store_in&party=${party.id}`}
-            className="min-h-[52px] px-4 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center gap-2 active:bg-accent-dark"
+            className="min-h-[52px] px-4 rounded-xl bg-accent text-onaccent font-semibold text-[length:calc(15px_*_var(--st-font-scale,1))] inline-flex items-center justify-center gap-2 active:bg-accent-dark"
           >
             <PlusIcon />
             Stock In
           </Link>
           <Link
             href={`/entry/new?type=store_out&party=${party.id}`}
-            className="min-h-[52px] px-4 rounded-xl bg-[#BE3A34] text-white font-semibold text-[15px] inline-flex items-center justify-center gap-2 active:opacity-90"
+            className="min-h-[52px] px-4 rounded-xl bg-out text-white font-semibold text-[length:calc(15px_*_var(--st-font-scale,1))] inline-flex items-center justify-center gap-2 active:opacity-90"
           >
             <PlusIcon />
             Stock Out
@@ -177,7 +177,7 @@ export default function PartyDetailPage({
 
         {/* Entries */}
         <section>
-          <h2 className="text-[16px] font-bold text-ink mb-2.5">
+          <h2 className="text-[length:calc(16px_*_var(--st-font-scale,1))] font-bold text-ink mb-2.5">
             Entries
             {stats.entryCount > 0 && (
               <span className="text-muted font-semibold"> · {stats.entryCount}</span>
@@ -198,7 +198,7 @@ export default function PartyDetailPage({
                   <Card className="p-4 active:bg-paper">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-[15px] font-bold text-ink">
+                        <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">
                           <span
                             className={
                               entry.type === "store_out"
@@ -221,7 +221,7 @@ export default function PartyDetailPage({
                         </p>
                       </div>
                       <div className="shrink-0 flex items-center gap-1">
-                        <p className="text-[15px] font-bold text-ink">
+                        <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">
                           {formatQty(entryQtyTotal(entry))} qty
                         </p>
                         <svg
@@ -279,7 +279,7 @@ export default function PartyDetailPage({
       >
         <div className="space-y-4">
           <ErrorBanner message={deleteError} />
-          <p className="text-[15px] text-muted leading-6">
+          <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] text-muted leading-6">
             This party will be removed from the list. Past entries will stay as
             they are, just without this party&apos;s name on them. Stock will
             not change.
@@ -307,7 +307,7 @@ function BackLink() {
     <div className="px-4 pt-4 pb-3">
       <Link
         href="/party"
-        className="inline-flex items-center gap-1 min-h-[44px] -ml-1 pr-2 text-[15px] font-semibold text-accent active:opacity-70"
+        className="inline-flex items-center gap-1 min-h-[44px] -ml-1 pr-2 text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-accent active:opacity-70"
       >
         <svg
           width="20"
@@ -331,10 +331,10 @@ function BackLink() {
 function SummaryCard({ label, value }: { label: string; value: string }) {
   return (
     <Card className="p-3.5 min-w-0">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-faint leading-4">
+      <p className="text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint leading-4">
         {label}
       </p>
-      <p className="text-[16px] font-bold text-ink mt-1 break-words">{value}</p>
+      <p className="text-[length:calc(16px_*_var(--st-font-scale,1))] font-bold text-ink mt-1 break-words">{value}</p>
     </Card>
   );
 }

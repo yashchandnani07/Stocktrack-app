@@ -79,7 +79,16 @@ async function waitChips(pred, timeout = 10000) {
 async function clickButton(name) {
   const loc = page.getByRole("button", { name, exact: true }).first();
   await loc.scrollIntoViewIfNeeded();
-  await loc.click();
+  // Tap (not click): with mobile emulation the visual viewport is
+  // offset from the layout viewport, and Playwright's click hit-test
+  // misfires inside the sheet's nested scroller at larger font sizes.
+  // A tap at the button's centre is what a phone user does anyway.
+  const box = await loc.boundingBox();
+  if (box) {
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  } else {
+    await loc.click();
+  }
   await sleep(350);
 }
 async function search(q) {

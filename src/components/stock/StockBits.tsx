@@ -12,7 +12,7 @@ export function BigStockActions({ tall = false }: { tall?: boolean }) {
     <div className="grid grid-cols-2 gap-3">
       <Link
         href="/entry/new?type=store_in"
-        className={`${h} rounded-card bg-accent text-black flex items-center justify-center gap-2 text-[17px] font-bold active:bg-accent-dark`}
+        className={`${h} rounded-card bg-accent text-onaccent flex items-center justify-center gap-2 text-[length:calc(17px_*_var(--st-font-scale,1))] font-bold active:bg-accent-dark`}
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M12 4v13M6 11l6 6 6-6" />
@@ -22,7 +22,7 @@ export function BigStockActions({ tall = false }: { tall?: boolean }) {
       </Link>
       <Link
         href="/entry/new?type=store_out"
-        className={`${h} rounded-card bg-[#BE3A34] text-white flex items-center justify-center gap-2 text-[17px] font-bold active:opacity-90`}
+        className={`${h} rounded-card bg-out text-white flex items-center justify-center gap-2 text-[length:calc(17px_*_var(--st-font-scale,1))] font-bold active:opacity-90`}
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M12 20V7M6 13l6-6 6 6" />
@@ -37,10 +37,10 @@ export function BigStockActions({ tall = false }: { tall?: boolean }) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
+      <p className="text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint whitespace-nowrap">
         {label}
       </p>
-      <p className="font-serif text-[19px] font-normal text-ink mt-0.5 truncate">{value}</p>
+      <p className="font-serif text-[length:calc(19px_*_var(--st-font-scale,1))] font-normal text-ink mt-0.5 truncate">{value}</p>
     </div>
   );
 }
@@ -70,10 +70,10 @@ export function ItemCard({
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[17px] font-semibold text-ink leading-snug break-words">
+          <p className="text-[length:calc(17px_*_var(--st-font-scale,1))] font-semibold text-ink leading-snug break-words">
             {item.name}
           </p>
-          {meta && <p className="text-[13px] text-muted mt-0.5">{meta}</p>}
+          {meta && <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted mt-0.5">{meta}</p>}
           {(out || low) && (
             <span
               className={`mt-1.5 inline-flex items-center min-h-[24px] px-2.5 rounded-full text-xs font-bold ${
@@ -84,20 +84,20 @@ export function ItemCard({
             </span>
           )}
           {lastUpdated && (
-            <p className="text-[12px] text-faint mt-0.5">
+            <p className="text-[length:calc(12px_*_var(--st-font-scale,1))] text-faint mt-0.5">
               Updated {formatDate(lastUpdated)}
             </p>
           )}
         </div>
         <div className="shrink-0 text-right">
           <p
-            className={`font-serif text-[32px] leading-9 font-normal ${
+            className={`font-serif text-[length:calc(32px_*_var(--st-font-scale,1))] leading-9 font-normal ${
               out ? "text-danger" : low ? "text-amber" : "text-ink"
             }`}
           >
             {formatQty(summary.available)}
           </p>
-          <p className="text-[12px] font-semibold text-muted">
+          <p className="text-[length:calc(12px_*_var(--st-font-scale,1))] font-semibold text-muted">
             {out
               ? "Out of stock"
               : low

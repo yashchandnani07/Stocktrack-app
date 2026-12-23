@@ -27,7 +27,7 @@ function BackLink() {
   return (
     <Link
       href="/entry"
-      className="inline-flex items-center gap-1 min-h-[44px] -ml-1 pr-2 text-[15px] font-semibold text-accent active:opacity-70"
+      className="inline-flex items-center gap-1 min-h-[44px] -ml-1 pr-2 text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-accent active:opacity-70"
     >
       <svg
         width="18"
@@ -185,7 +185,7 @@ function EntryDetail({ id }: { id: string }) {
 
       <div className="flex items-start justify-between gap-3 mt-1">
         <div>
-          <h1 className="text-[30px] leading-9 font-normal text-ink">
+          <h1 className="text-[length:calc(30px_*_var(--st-font-scale,1))] leading-9 font-normal text-ink">
             {ENTRY_TYPE_LABEL[entry.type]} · {entry.number}
           </h1>
           <p className="text-sm text-muted mt-0.5">
@@ -193,7 +193,7 @@ function EntryDetail({ id }: { id: string }) {
           </p>
         </div>
         <span
-          className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold mt-1 ${TYPE_BADGE_CLASS[entry.type]}`}
+          className={`shrink-0 px-2.5 py-1 rounded-full text-[length:calc(11px_*_var(--st-font-scale,1))] font-bold mt-1 ${TYPE_BADGE_CLASS[entry.type]}`}
         >
           {ENTRY_TYPE_LABEL[entry.type]}
         </span>
@@ -252,7 +252,7 @@ function EntryDetail({ id }: { id: string }) {
                 {lines.map((line, i) => (
                   <tr
                     key={`${line.itemId}-${i}`}
-                    className="border-b border-line/60"
+                    className="border-b border-line"
                   >
                     <td className="py-2.5 pr-2 text-ink">{line.name}</td>
                     <td className="py-2.5 px-2 text-right text-ink tabular-nums whitespace-nowrap">
@@ -297,12 +297,12 @@ function EntryDetail({ id }: { id: string }) {
                   type="button"
                   disabled={!online}
                   onClick={() => setConfirmDelete(true)}
-                  className="w-full min-h-[48px] rounded-xl border border-danger/40 bg-card text-danger font-semibold text-[15px] active:bg-danger-soft"
+                  className="w-full min-h-[48px] rounded-xl border border-danger/40 bg-card text-danger font-semibold text-[length:calc(15px_*_var(--st-font-scale,1))] active:bg-danger-soft"
                 >
                   Delete entry
                 </button>
                 {!online && (
-                  <p className="text-[13px] text-muted">
+                  <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
                     Needs internet to make changes.
                   </p>
                 )}

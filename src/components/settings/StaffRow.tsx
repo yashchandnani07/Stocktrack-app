@@ -43,33 +43,33 @@ export default function StaffRow({
         <span
           aria-hidden="true"
           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
-            isOwner ? "bg-white text-black" : "bg-accent-soft text-accent"
+            isOwner ? "bg-ink text-paper" : "bg-accent-soft text-accent"
           }`}
         >
           {initials(member.name)}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="truncate text-[15px] font-semibold text-ink">
+            <span className="truncate text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink">
               {member.name}
             </span>
             {isOwner && (
-              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-bold text-accent">
+              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[length:calc(11px_*_var(--st-font-scale,1))] font-bold text-accent">
                 Owner
               </span>
             )}
             {member.role === "operator" &&
               (warehouseName ? (
-                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-bold text-accent">
+                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[length:calc(11px_*_var(--st-font-scale,1))] font-bold text-accent">
                   {warehouseName} warehouse
                 </span>
               ) : (
-                <span className="rounded-full bg-amber-soft px-2 py-0.5 text-[11px] font-bold text-amber">
+                <span className="rounded-full bg-amber-soft px-2 py-0.5 text-[length:calc(11px_*_var(--st-font-scale,1))] font-bold text-amber">
                   No warehouse
                 </span>
               ))}
             {member.role === null && (
-              <span className="rounded-full border border-line bg-paper px-2 py-0.5 text-[11px] font-bold text-muted">
+              <span className="rounded-full border border-line bg-paper px-2 py-0.5 text-[length:calc(11px_*_var(--st-font-scale,1))] font-bold text-muted">
                 No role
               </span>
             )}

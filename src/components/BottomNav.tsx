@@ -80,8 +80,8 @@ export default function BottomNav() {
             <Link
               key={tab.href}
               href={tab.href}
-              className={`flex-1 min-h-[64px] pb-[env(safe-area-inset-bottom)] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
-                active ? "text-white" : "text-faint"
+              className={`flex-1 min-h-[64px] pb-[env(safe-area-inset-bottom)] flex flex-col items-center justify-center gap-1 text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold ${
+                active ? "text-ink" : "text-faint"
               }`}
             >
               <Icon d={tab.icon} active={active} />

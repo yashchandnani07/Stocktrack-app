@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, categoryItemCount } from "@/lib/store";
 import { Button, ErrorBanner, Sheet, inputClass } from "@/components/ui";
 import { PencilIcon, PlusIcon, TrashIcon } from "./icons";
@@ -18,6 +18,14 @@ export default function CategoriesSheet({ onClose }: { onClose: () => void }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const confirmRef = useRef<HTMLDivElement | null>(null);
+
+  // The confirm box opens under the row, often below the sheet's
+  // visible area at larger font sizes: bring it into view.
+  useEffect(() => {
+    if (confirmDeleteId)
+      confirmRef.current?.scrollIntoView({ block: "center" });
+  }, [confirmDeleteId]);
 
   const categories = useMemo(
     () =>
@@ -77,7 +85,7 @@ export default function CategoriesSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet open onClose={onClose} title="Categories">
-      <div className="space-y-4">
+      <div className="space-y-4 pb-16">
         <ErrorBanner message={error} />
 
         <form onSubmit={handleAdd} className="flex gap-2">
@@ -138,10 +146,10 @@ export default function CategoriesSheet({ onClose }: { onClose: () => void }) {
                   ) : (
                     <div className="flex items-center gap-2">
                       <div className="flex-1 min-w-0">
-                        <p className="text-[15px] font-semibold text-ink truncate">
+                        <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink truncate">
                           {category.name}
                         </p>
-                        <p className="text-[13px] text-muted">
+                        <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
                           {count} {count === 1 ? "item" : "items"}
                         </p>
                       </div>
@@ -167,7 +175,7 @@ export default function CategoriesSheet({ onClose }: { onClose: () => void }) {
                   )}
 
                   {isConfirmingDelete && (
-                    <div className="mt-3 rounded-xl bg-danger-soft border border-danger/25 px-4 py-3">
+                    <div ref={confirmRef} className="mt-3 rounded-xl bg-danger-soft border border-danger/25 px-4 py-3">
                       <p className="text-sm font-medium text-ink">
                         Delete &ldquo;{category.name}&rdquo;?
                         {count > 0
@@ -178,14 +186,14 @@ export default function CategoriesSheet({ onClose }: { onClose: () => void }) {
                         <Button
                           variant="outline"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="flex-1"
+                          className="flex-1 whitespace-nowrap px-3"
                         >
                           Cancel
                         </Button>
                         <Button
                           variant="danger"
                           onClick={() => handleDelete(category.id)}
-                          className="flex-1"
+                          className="flex-1 whitespace-nowrap px-3"
                           disabled={busy}
                         >
                           Delete Category
@@ -199,7 +207,7 @@ export default function CategoriesSheet({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        <p className="text-[13px] text-muted">
+        <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
           Deleting a category does not delete its items. They stay under
           &ldquo;No category&rdquo;.
         </p>

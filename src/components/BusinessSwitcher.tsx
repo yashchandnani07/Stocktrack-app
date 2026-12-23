@@ -9,7 +9,7 @@ export default function BusinessSwitcher() {
   if (!permissions.isOwner) {
     return (
       <div className="inline-flex items-center gap-2">
-        <span className="px-4 min-h-[40px] inline-flex items-center rounded-full bg-white text-black text-sm font-bold">
+        <span className="px-4 min-h-[40px] inline-flex items-center rounded-full bg-ink text-paper text-sm font-bold">
           {currentBusiness.name}
         </span>
         <span className="text-xs text-muted">your warehouse</span>
@@ -26,7 +26,7 @@ export default function BusinessSwitcher() {
             key={b.id}
             onClick={() => actions.setBusiness(b.id)}
             className={`min-h-[38px] px-5 rounded-full text-sm font-bold transition-colors ${
-              active ? "bg-white text-black" : "text-muted active:bg-paper"
+              active ? "bg-ink text-paper" : "text-muted active:bg-paper"
             }`}
           >
             {b.name}

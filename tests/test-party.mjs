@@ -293,7 +293,9 @@ try {
     await go(page, "/party/party-alto");
     await waitText("Stock In");
     await page.getByRole("link", { name: "Stock In", exact: true }).click();
-    await waitText("Stock in number");
+    await waitText("ENTRY DETAILS");
+    await page.locator("button", { hasText: "Entry details" }).first().click();
+    await waitText("Clear party");
     let text = await body();
     check(
       "6a Stock In lands on store_in form for Alto",
@@ -312,7 +314,9 @@ try {
     await go(page, "/party/party-amanora");
     await waitText("Stock Out");
     await page.getByRole("link", { name: "Stock Out", exact: true }).click();
-    await waitText("Stock out number");
+    await waitText("ENTRY DETAILS");
+    await page.locator("button", { hasText: "Entry details" }).first().click();
+    await waitText("Clear party");
     text = await body();
     check(
       "6c Stock Out lands on store_out form for Amanora",

@@ -59,13 +59,13 @@ function BrandHeader() {
   return (
     <header className="px-4 pt-5">
       <div className="flex items-center gap-2">
-        <span className="w-8 h-8 rounded-lg bg-accent text-black flex items-center justify-center">
+        <span className="w-8 h-8 rounded-lg bg-accent text-onaccent flex items-center justify-center">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M4 8l8-4 8 4v8l-8 4-8-4Z" />
             <path d="M4 8l8 4 8-4M12 12v8" />
           </svg>
         </span>
-        <span className="font-serif text-[24px] font-medium text-ink">StockTrack</span>
+        <span className="font-serif text-[length:calc(24px_*_var(--st-font-scale,1))] font-medium text-ink">StockTrack</span>
       </div>
       <p className="text-sm font-semibold text-muted mt-5 mb-2">Your Business</p>
       <BusinessSwitcher />
@@ -197,7 +197,7 @@ export default function StockHomePage() {
         <BrandHeader />
         <div className="px-4 mt-6 space-y-5">
           <div>
-            <h1 className="text-[30px] leading-9 font-normal text-ink">
+            <h1 className="text-[length:calc(30px_*_var(--st-font-scale,1))] leading-9 font-normal text-ink">
               Hello{currentStaff ? `, ${currentStaff.name}` : ""}
             </h1>
             <p className="text-sm text-muted mt-1">
@@ -210,7 +210,7 @@ export default function StockHomePage() {
           <BigStockActions tall />
 
           <section>
-            <h2 className="text-[16px] font-bold text-ink mb-2">
+            <h2 className="text-[length:calc(16px_*_var(--st-font-scale,1))] font-bold text-ink mb-2">
               Your recent entries
             </h2>
             {myEntries.length === 0 ? (
@@ -234,14 +234,14 @@ export default function StockHomePage() {
                       className="flex items-center justify-between gap-3 px-4 py-3.5 min-h-[60px] active:bg-paper"
                     >
                       <div className="min-w-0">
-                        <p className="text-[15px] font-bold text-ink truncate">
+                        <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink truncate">
                           {ENTRY_TYPE_LABEL[e.type]} · {e.number}
                         </p>
-                        <p className="text-[13px] text-muted truncate">
+                        <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted truncate">
                           {first}
                           {more} · {formatQty(totalQty)} qty
                         </p>
-                        <p className="text-[12px] text-faint">
+                        <p className="text-[length:calc(12px_*_var(--st-font-scale,1))] text-faint">
                           {formatDateTime(e.date)}
                         </p>
                       </div>
@@ -288,7 +288,7 @@ export default function StockHomePage() {
                 const [y, m, d] = e.target.value.split("-").map(Number);
                 setAnchor(new Date(y, m - 1, d));
               }}
-              className="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl bg-card border border-line text-[15px] font-semibold text-ink outline-none focus:border-accent"
+              className="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl bg-card border border-line text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink outline-none focus:border-accent"
             />
             <button
               aria-label="Next period"
@@ -307,7 +307,7 @@ export default function StockHomePage() {
                 onClick={() => setMode(r.id)}
                 className={`flex-1 min-h-[40px] rounded-lg text-sm font-bold transition-colors ${
                   mode === r.id
-                    ? "bg-white text-black"
+                    ? "bg-ink text-paper"
                     : "text-muted active:bg-paper"
                 }`}
               >
@@ -315,18 +315,18 @@ export default function StockHomePage() {
               </button>
             ))}
           </div>
-          <p className="text-[13px] font-semibold text-muted">{period.label}</p>
+          <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] font-semibold text-muted">{period.label}</p>
         </section>
 
         {/* Summary */}
         <Card className="p-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-[12px] font-semibold uppercase tracking-wide text-faint">
+              <p className="text-[length:calc(12px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint">
                 Net qty movement
               </p>
               <p
-                className={`font-serif text-[42px] leading-[46px] font-normal ${
+                className={`font-serif text-[length:calc(42px_*_var(--st-font-scale,1))] leading-[calc(46px_*_var(--st-font-scale,1))] font-normal ${
                   summary.netQty < 0 ? "text-danger" : "text-accent"
                 }`}
               >
@@ -336,7 +336,7 @@ export default function StockHomePage() {
             </div>
             <Link
               href="/reports"
-              className="shrink-0 min-h-[44px] px-2 inline-flex items-center gap-0.5 text-[15px] font-bold text-accent active:opacity-70"
+              className="shrink-0 min-h-[44px] px-2 inline-flex items-center gap-0.5 text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-accent active:opacity-70"
             >
               Reports
               <Chevron dir="right" />
@@ -345,18 +345,18 @@ export default function StockHomePage() {
 
           <div className="grid grid-cols-2 gap-3 mt-3 pt-3 border-t border-line">
             <div>
-              <p className="text-[12px] font-semibold uppercase tracking-wide text-faint">
+              <p className="text-[length:calc(12px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint">
                 Stock In qty
               </p>
-              <p className="font-serif text-[26px] leading-8 font-normal text-ink mt-0.5">
+              <p className="font-serif text-[length:calc(26px_*_var(--st-font-scale,1))] leading-8 font-normal text-ink mt-0.5">
                 {formatQty(summary.qtyIn)}
               </p>
             </div>
             <div>
-              <p className="text-[12px] font-semibold uppercase tracking-wide text-faint">
+              <p className="text-[length:calc(12px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint">
                 Stock Out qty
               </p>
-              <p className="font-serif text-[26px] leading-8 font-normal text-ink mt-0.5">
+              <p className="font-serif text-[length:calc(26px_*_var(--st-font-scale,1))] leading-8 font-normal text-ink mt-0.5">
                 {formatQty(summary.qtyOut)}
               </p>
             </div>
@@ -364,7 +364,7 @@ export default function StockHomePage() {
 
           <Link
             href="/reports"
-            className="mt-4 pt-3 border-t border-line flex items-center justify-between min-h-[44px] text-[15px] font-bold text-ink active:opacity-70"
+            className="mt-4 pt-3 border-t border-line flex items-center justify-between min-h-[44px] text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink active:opacity-70"
           >
             Detailed Summary
             <span className="text-faint">
@@ -378,13 +378,13 @@ export default function StockHomePage() {
         {/* Items */}
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[18px] font-bold text-ink">
+            <h2 className="text-[length:calc(18px_*_var(--st-font-scale,1))] font-bold text-ink">
               Items{" "}
               <span className="text-muted font-semibold">({items.length})</span>
             </h2>
             <Link
               href="/items?add=1"
-              className="min-h-[44px] px-4 rounded-xl bg-white text-black inline-flex items-center gap-1.5 text-sm font-bold active:opacity-90"
+              className="min-h-[44px] px-4 rounded-xl bg-ink text-paper inline-flex items-center gap-1.5 text-sm font-bold active:opacity-90"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden>
                 <path d="M12 5v14M5 12h14" />

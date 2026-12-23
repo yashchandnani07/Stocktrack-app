@@ -1,8 +1,9 @@
 // StockTrack Phase 4 — New Entry tests (pure inventory, DB-backed, 390px).
 //
 // Covers: owner Stock In end-to-end (legacy type=purchase URL forced to
-// Stock In, party sheet incl. add-new-party plain reference, category
-// chips/filter/add-category, qty-only item picker, Total qty, save ->
+// Stock In, party sheet incl. add-new-party plain reference, full-page
+// item search with qty box per row and NO available stock/category,
+// per-type draft autosave/restore, Total qty, save ->
 // IN19 with counters in the response and NO bootstrap refetch, stock up
 // via /api/bootstrap), Stock Out (OUT3297, stock down), second Stock In
 // (IN20), oversell blocked for owner (error shows available qty) and
@@ -98,25 +99,32 @@ const stockOf = (boot, name) =>
 const entryOf = (boot, type, number) =>
   boot.entries.filter((e) => e.type === type && e.number === number);
 
-/** Open the item picker, search, set qty on the (single) match, tap Done. */
+/** Full-page search: search, type qty in the row's box, clear search. */
 async function pickerAdd(searchText, qty, { shot = null } = {}) {
-  await clickBtn("Add Items");
   await page.getByPlaceholder("Search items or barcode").fill(searchText);
   await waitForDomStable(page);
-  const nums = page.locator('div.fixed input[type="number"]:visible');
+  const nums = page.locator('input[type="number"]:visible');
   const count = await nums.count();
   const sheetText = await body();
-  await nums.nth(0).fill(String(qty));
+  await page
+    .getByLabel(`Quantity for ${searchText}`, { exact: true })
+    .fill(String(qty));
   await waitForDomStable(page);
   if (shot) await screenshot(page, shot);
-  await page.getByRole("button", { name: /^Done/ }).first().click();
-  await page.waitForFunction(
-    () => !document.querySelector('input[placeholder="Search items or barcode"]'),
-    null,
-    { timeout: 10000 }
-  );
+  await page.getByPlaceholder("Search items or barcode").fill("");
   await waitForDomStable(page);
   return { sheetText, numInputs: count };
+}
+
+/** Expand the collapsed Entry details (party/date/number) if needed. */
+async function openDetails() {
+  const expanded = await page
+    .locator('button[aria-expanded="true"]')
+    .count();
+  if (!expanded) {
+    await page.locator("button", { hasText: "Entry details" }).first().click();
+    await waitForDomStable(page);
+  }
 }
 
 async function saveAndWaitPath(pathname) {
@@ -149,8 +157,9 @@ try {
     moneyKeys(boot).join(","));
 
   // ---------- 1. Stock In form (legacy purchase URL forced) ----------
-  await gotoForm("/entry/new?type=purchase", /Stock in number/);
+  await gotoForm("/entry/new?type=purchase", /Stock coming into the store/);
   let t = await body();
+  await openDetails();
   const dateVal = await page.locator('input[type="date"]').inputValue().catch(() => "");
   const timeVal = await page.locator('input[type="time"]').inputValue().catch(() => "");
   check("type=purchase URL forced to Stock In; toggle Stock In/Out only; date/time",
@@ -161,9 +170,10 @@ try {
       (await btn("Sale").count()) === 0 &&
       !!dateVal && !!timeVal && noMoney(t),
     `date=${dateVal} time=${timeVal}`);
-  check("stock-in form: auto number IN19, party selector, Add Items, Save",
+  check("stock-in form: auto number IN19, party selector, item search, Save",
     /\bIN19\b/.test(t) && t.includes("Select party") &&
-      t.includes("Add Items") && /Save Stock In Entry/.test(t));
+      t.includes("Bamerica") && /Save Stock In Entry/.test(t) &&
+      !/Available stock/i.test(t));
   await screenshot(page, "newentry-stock-in");
 
   await clickBtn("Save Stock In Entry");
@@ -173,7 +183,7 @@ try {
     /Add at least one item/.test(t) && page.url().includes("/entry/new"));
 
   // ---------- 2. Party sheet ----------
-  await page.locator("button", { hasText: "Select party" }).first().click();
+  await btn("Select party").click();
   await waitForDomStable(page);
   t = await body();
   const parties = ["4th setup", "Alto", "Amanora", "Ecco", "missing"];
@@ -187,7 +197,7 @@ try {
   check("party search 'alto' filters to Alto only",
     t.includes("Alto") && !t.includes("Amanora") &&
       !t.includes("Ecco") && !t.includes("4th setup"));
-  await page.locator("button", { hasText: "Alto" }).first().click();
+  await page.locator("div.fixed button", { hasText: "Alto" }).first().click();
   await waitForDomStable(page);
   t = await body();
   check("select Alto closes sheet, party on form",
@@ -195,7 +205,7 @@ try {
       t.includes("Clear party"));
 
   // Add-new-party inline (owner, plain name/phone), auto-selected.
-  await page.locator("button", { hasText: "Alto" }).first().click();
+  await page.getByRole("button", { name: "Party: Alto" }).click();
   await waitForDomStable(page);
   await clickBtn("Add new party");
   await page.getByPlaceholder("Party name").fill("Test Party");
@@ -218,65 +228,48 @@ try {
     t.includes("Test Party") && !t.includes("Search party by name") &&
       t.includes("Clear party"));
 
-  // ---------- 3. Category sheet + item picker + Stock In save ----------
-  await clickBtn("Add Items");
-  await waitForDomStable(page);
+  // ---------- 3. Full-page item search + Stock In save ----------
   t = await body();
-  const chipTexts = (await page.locator("button:visible").allInnerTexts())
-    .map((c) => c.trim())
-    .filter((c) => /\(\d+\)$/.test(c));
-  check("category chips carry counts (All Items (15), Bh (2))",
-    chipTexts.includes("All Items (15)") && chipTexts.includes("Bh (2)") &&
-      chipTexts.length >= 5,
-    chipTexts.join(" | "));
-  await clickBtn("Bh (2)");
-  await waitForDomStable(page);
-  t = await body();
-  check("category Bh filters picker (Bamerica+Banya, no tmetal)",
-    t.includes("Bamerica") && t.includes("Banya") &&
-      !t.includes("tmetal car 350"));
-  await clickBtn("+ Add category");
-  await page.getByPlaceholder("Category name").fill("TestCat");
-  await clickBtn("Add");
-  await waitBody(/TestCat \(0\)/);
-  await waitBody(/No items found/);
-  t = await body();
-  check("add category inline: TestCat (0) chip, empty item list",
-    t.includes("TestCat (0)") && t.includes("No items found"));
-  await clickBtn("All Items (15)");
+  check("entry page: no category chips, no available stock (owner too)",
+    !/All Items \(\d+\)/.test(t) && !/Available stock/i.test(t) &&
+      !t.includes("Add category") && t.includes("Bamerica") &&
+      t.includes("tmetal car 350"));
   await page.getByPlaceholder("Search items or barcode").fill("Bamerica");
-  await waitBody(/Available stock\s*\n11 Piece/i);
+  await waitForDomStable(page);
   t = await body();
-  check("picker search Bamerica: owner sees Available stock 11 Piece",
-    /Available stock\s*\n11 Piece/i.test(t),
-    (t.match(/Available stock\s*\n([^\n]+)/i) || [])[1] || "?");
-  const nums = page.locator('div.fixed input[type="number"]:visible');
-  check("picker quantity-only: one qty input, Enter quantity, no money terms",
-    (await nums.count()) === 1 && t.includes("Enter quantity") && noMoney(t),
+  check("search Bamerica: only match, no available stock/category",
+    t.includes("Bamerica") && !t.includes("tmetal car 350") &&
+      !/Available stock/i.test(t) && noMoney(t));
+  const nums = page.locator('input[type="number"]:visible');
+  check("row qty box only: one qty input, no Enter quantity label, no money",
+    (await nums.count()) === 1 && !t.includes("Enter quantity") && noMoney(t),
     `numberInputs=${await nums.count()}`);
-  await nums.nth(0).fill("4");
+  await page.getByLabel("Quantity for Bamerica", { exact: true }).fill("4");
   await waitForDomStable(page);
   t = await body();
-  check("picker Total qty 4 (1 item), no money terms",
-    /Total qty\s*·\s*1 item\s*\n4\b/.test(t) && noMoney(t),
-    (t.match(/Total qty[^\n]*\n[^\n]*/) || [""])[0]);
+  check("sticky bar: 1 item, Total qty 4, no money terms",
+    /1 item · Total qty\s*\n4\b/.test(t) && noMoney(t),
+    (t.match(/1 item[^\n]*\n[^\n]*/) || [""])[0]);
   await screenshot(page, "newentry-picker");
-  await page.getByRole("button", { name: /^Done/ }).first().click();
+  await page.getByPlaceholder("Search items or barcode").fill("");
   await waitForDomStable(page);
   t = await body();
-  check("form line Bamerica qty 4 + Total qty 4, quantity-only",
-    t.includes("Bamerica") && /Total qty\s*\n4\b/.test(t) && noMoney(t),
-    (t.match(/Total qty\s*\n([^\n]+)/) || [])[1] || "?");
+  check("clearing search: full list back, Bamerica qty kept in row",
+    t.includes("tmetal car 350") &&
+      (await page.getByLabel("Quantity for Bamerica", { exact: true }).inputValue()) === "4" &&
+      /1 item · Total qty\s*\n4\b/.test(t) && noMoney(t));
 
-  // Toggle keeps items, number follows type.
+  // Toggle: each type has its own draft; number follows type.
   await clickBtn("Stock Out");
   t = await body();
-  check("toggle to Stock Out: OUT3297, item kept",
-    /\bOUT3297\b/.test(t) && t.includes("Bamerica") && /Save Stock Out Entry/.test(t));
+  check("toggle to Stock Out: OUT3297, its own (empty) draft",
+    /\bOUT3297\b/.test(t) && /Save Stock Out Entry/.test(t) &&
+      (await page.getByLabel("Quantity for Bamerica", { exact: true }).inputValue()) === "");
   await clickBtn("Stock In");
   t = await body();
-  check("toggle back to Stock In: IN19, item kept",
-    /\bIN19\b/.test(t) && t.includes("Bamerica") && /Save Stock In Entry/.test(t));
+  check("toggle back to Stock In: IN19, draft qty 4 restored",
+    /\bIN19\b/.test(t) && /Save Stock In Entry/.test(t) &&
+      (await page.getByLabel("Quantity for Bamerica", { exact: true }).inputValue()) === "4");
 
   // Save: entry create returns counters; no bootstrap refetch (speed).
   const apiLog = [];
@@ -320,25 +313,26 @@ try {
     JSON.stringify(in19[0] ?? null));
 
   // ---------- 4. Stock Out flow ----------
-  await gotoForm("/entry/new?type=store_out", /Stock out number/);
+  await gotoForm("/entry/new?type=store_out", /Stock going out of the store/);
   t = await body();
   check("stock-out form: number OUT3297, toggle, quantity-only",
     /\bOUT3297\b/.test(t) && (await btn("Stock In").count()) > 0 &&
       (await btn("Stock Out").count()) > 0 && noMoney(t));
-  await page.locator("button", { hasText: "Select party" }).first().click();
+  await openDetails();
+  await btn("Select party").click();
   await waitForDomStable(page);
   await page.getByPlaceholder("Search party by name or phone").fill("alto");
   await waitForDomStable(page);
-  await page.locator("button", { hasText: "Alto" }).first().click();
+  await page.locator("div.fixed button", { hasText: "Alto" }).first().click();
   await waitForDomStable(page);
   const outPick = await pickerAdd("tmetal car 350", 2, { shot: "newentry-stock-out-picker" });
-  check("stock-out picker: qty-only input, available 21 shown, no money",
+  check("stock-out search: qty-only row box, no available stock, no money",
     outPick.numInputs === 1 &&
-      /Available stock\s*\n21 Piece/i.test(outPick.sheetText) && noMoney(outPick.sheetText),
+      !/Available stock/i.test(outPick.sheetText) && noMoney(outPick.sheetText),
     `numberInputs=${outPick.numInputs}`);
   t = await body();
   check("stock-out form Total qty 2, quantity-only",
-    /Total qty\s*\n2\b/.test(t) && noMoney(t));
+    /1 item · Total qty\s*\n2\b/.test(t) && noMoney(t));
   await screenshot(page, "newentry-stock-out");
   await saveAndWaitPath("/entry");
   t = await body();
@@ -350,13 +344,13 @@ try {
     `available=${stockOf(boot, "tmetal car 350")}`);
 
   // ---------- 5. Owner second Stock In ----------
-  await gotoForm("/entry/new?type=store_in", /Stock in number/);
+  await gotoForm("/entry/new?type=store_in", /Stock coming into the store/);
   t = await body();
   check("stock_in form: number IN20", /\bIN20\b/.test(t));
   const inPick = await pickerAdd("bk wall clock", 1);
-  check("stock_in picker: qty-only, available 11 shown, no money",
+  check("stock_in search: qty-only row box, no available stock, no money",
     inPick.numInputs === 1 &&
-      /Available stock\s*\n11 Piece/i.test(inPick.sheetText) && noMoney(inPick.sheetText));
+      !/Available stock/i.test(inPick.sheetText) && noMoney(inPick.sheetText));
   await saveAndWaitPath("/entry");
   t = await body();
   check("stock_in save lands on /entry showing IN20", /\bIN20\b/.test(t), page.url());
@@ -367,14 +361,13 @@ try {
     `available=${stockOf(boot, "bk wall clock")}`);
 
   // ---------- 6. Owner oversell blocked (qty shown) ----------
-  await gotoForm("/entry/new?type=store_out", /Stock out number/);
+  await gotoForm("/entry/new?type=store_out", /Stock going out of the store/);
   t = await body();
   check("store_out form: number OUT3298", /\bOUT3298\b/.test(t));
   await pickerAdd("Bamerica", 999);
   t = await body();
-  check("owner inline oversell warning shows qty (Only 15 Piece in stock)",
-    /Only 15 Piece in stock\./.test(t),
-    (t.match(/Only [^\n]*in stock\.?/) || [""])[0]);
+  check("owner entry page: no available-stock warning before save",
+    !/Only 15/.test(t) && !/Available stock/i.test(t));
   await page.getByRole("button", { name: /^Save .* Entry$/ }).click();
   await waitBody(/Only 15 Piece of Bamerica in stock/);
   t = await body();
@@ -390,11 +383,21 @@ try {
     `available=${stockOf(boot, "Bamerica")}`);
 
   // ---------- 7. Owner store_out success ----------
-  await gotoForm("/entry/new?type=store_out", /Stock out number/);
+  await gotoForm("/entry/new?type=store_out", /Stock going out of the store/);
+  t = await body();
+  check("returning restores the unsaved draft (Bamerica 999, Draft restored)",
+    t.includes("Draft restored") &&
+      (await page.getByLabel("Quantity for Bamerica", { exact: true }).inputValue()) === "999");
+  await clickBtn("Discard draft");
+  await clickBtn("Yes, discard");
+  t = await body();
+  check("discard clears the draft",
+    (await page.getByLabel("Quantity for Bamerica", { exact: true }).inputValue()) === "" &&
+      /0 items · Total qty/.test(t));
   const outPick2 = await pickerAdd("bk wall clock", 1);
-  check("store_out picker: qty-only, available 12 shown, no money",
+  check("store_out search: qty-only row box, no available stock, no money",
     outPick2.numInputs === 1 &&
-      /Available stock\s*\n12 Piece/i.test(outPick2.sheetText) && noMoney(outPick2.sheetText));
+      !/Available stock/i.test(outPick2.sheetText) && noMoney(outPick2.sheetText));
   await saveAndWaitPath("/entry");
   t = await body();
   check("store_out save lands on /entry showing OUT3298",
@@ -406,9 +409,10 @@ try {
     `available=${stockOf(boot, "bk wall clock")}`);
 
   // ---------- 8. Manual number duplicate -> 409 surfaced ----------
-  await gotoForm("/entry/new?type=store_in", /Stock in number/);
+  await gotoForm("/entry/new?type=store_in", /Stock coming into the store/);
   t = await body();
   check("stock-in auto number advanced to IN21", /\bIN21\b/.test(t));
+  await openDetails();
   await clickBtn("Edit");
   const numberInput = page.getByLabel("Stock in number");
   await numberInput.fill("IN19");
@@ -444,7 +448,7 @@ try {
       boot.entries.every((e) => e.addedBy === "prashant" && lineKeysOk(e)),
     `counters=${Object.keys(boot.counters).join(",")} entries=${boot.entries.map((e) => e.number).join(",")}`);
 
-  await gotoForm("/entry/new?type=sale", /Stock in number/);
+  await gotoForm("/entry/new?type=sale", /Stock coming into the store/);
   t = await body();
   check("staff type=sale URL forced to Stock In (IN21), Stock In/Out toggle only",
     t.includes("Stock coming into the store") &&
@@ -454,13 +458,15 @@ try {
       (await btn("Stock Out").count()) > 0 &&
       /\bIN21\b/.test(t) && noMoney(t),
     (t.match(/Stock in number\s*\n?\s*(\S+)/) || [])[1] || "?");
+  await openDetails();
+  t = await body();
   check("staff form: quantity-only, no available stock, no number-edit",
     noMoney(t) && !/Available stock/i.test(t) &&
       (await btn("Edit").count()) === 0);
   await screenshot(page, "newentry-staff");
 
   // Staff party sheet: no add party, no phones.
-  await page.locator("button", { hasText: "Select party" }).first().click();
+  await btn("Select party").click();
   await waitForDomStable(page);
   t = await body();
   check("staff party sheet: parties listed, no Add new party, no phone numbers",
@@ -470,26 +476,24 @@ try {
   await page.getByRole("button", { name: "Close" }).last().click();
   await waitForDomStable(page);
 
-  // Staff picker: qty only, no money/stock, no add item/category.
-  await clickBtn("Add Items");
+  // Staff search: qty only, no money/stock, no add item/category.
   await page.getByPlaceholder("Search items or barcode").fill("dnsh teddy small");
   await waitForDomStable(page);
   t = await body();
-  check("staff picker: no add item/category, no available, chips uncounted, no money",
+  check("staff search: no add item/category, no available, no chips, no money",
     !t.includes("Add new item") && !t.includes("Add category") &&
-      !/Available stock/i.test(t) && !/All Items \(\d+\)/.test(t) &&
-      t.includes("All Items") && noMoney(t));
-  const staffNums = page.locator('div.fixed input[type="number"]:visible');
-  check("staff picker: qty-only number input",
+      !/Available stock/i.test(t) && !/All Items/.test(t) && noMoney(t));
+  const staffNums = page.locator('input[type="number"]:visible');
+  check("staff search: qty-only row box",
     (await staffNums.count()) === 1, `numberInputs=${await staffNums.count()}`);
-  await staffNums.nth(0).fill("2");
+  await page.getByLabel("Quantity for dnsh teddy small", { exact: true }).fill("2");
   await waitForDomStable(page);
   await screenshot(page, "newentry-staff-picker");
-  await page.getByRole("button", { name: /^Done/ }).first().click();
+  await page.getByPlaceholder("Search items or barcode").fill("");
   await waitForDomStable(page);
   t = await body();
-  check("staff form line: dnsh qty 2 only, Total qty 2, no money",
-    t.includes("dnsh teddy small") && /Total qty\s*\n2\b/.test(t) && noMoney(t));
+  check("staff form: dnsh qty 2 in row, Total qty 2, no money",
+    t.includes("dnsh teddy small") && /1 item · Total qty\s*\n2\b/.test(t) && noMoney(t));
   await saveAndWaitPath("/");
   check("staff Stock In save succeeds, lands on home", page.url().endsWith("/"),
     page.url());
@@ -501,7 +505,7 @@ try {
     JSON.stringify(in21[0] ?? null));
 
   // ---------- 10. Staff oversell blocked (qty hidden) ----------
-  await gotoForm("/entry/new?type=store_out", /Stock out number/);
+  await gotoForm("/entry/new?type=store_out", /Stock going out of the store/);
   await pickerAdd("Bamerica", 999);
   t = await body();
   check("staff form: no inline available-qty warning",

@@ -31,9 +31,9 @@ function OptionRow({
       role="radio"
       aria-checked={selected}
       onClick={onSelect}
-      className={`w-full min-h-[52px] px-4 rounded-xl border flex items-center justify-between gap-3 text-left text-[15px] font-semibold transition-colors ${
+      className={`w-full min-h-[52px] px-4 rounded-xl border flex items-center justify-between gap-3 text-left text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold transition-colors ${
         selected
-          ? "bg-white text-black border-white"
+          ? "bg-ink text-paper border-ink"
           : "bg-card text-ink border-line active:bg-paper"
       }`}
     >
@@ -44,7 +44,7 @@ function OptionRow({
           selected ? "border-black" : "border-faint"
         }`}
       >
-        {selected && <span className="w-2.5 h-2.5 rounded-full bg-black" />}
+        {selected && <span className="w-2.5 h-2.5 rounded-full bg-paper" />}
       </span>
     </button>
   );
@@ -65,7 +65,7 @@ export default function FilterSortSheet({
     <Sheet open onClose={onClose} title="Filter & Sort">
       <div className="space-y-6">
         <section>
-          <h3 className="text-[13px] font-bold uppercase tracking-wide text-faint mb-2.5">
+          <h3 className="text-[length:calc(13px_*_var(--st-font-scale,1))] font-bold uppercase tracking-wide text-faint mb-2.5">
             Filter By
           </h3>
           <div role="radiogroup" aria-label="Filter By" className="space-y-2">
@@ -83,7 +83,7 @@ export default function FilterSortSheet({
         </section>
 
         <section>
-          <h3 className="text-[13px] font-bold uppercase tracking-wide text-faint mb-2.5">
+          <h3 className="text-[length:calc(13px_*_var(--st-font-scale,1))] font-bold uppercase tracking-wide text-faint mb-2.5">
             Sort By
           </h3>
           <div role="radiogroup" aria-label="Sort By" className="space-y-2">
@@ -135,7 +135,7 @@ export function FilterSortButton({
         aria-label={active ? `Filter and sort: ${filterSortLabel(value)}` : "Filter and sort"}
         className={`min-h-[44px] px-4 rounded-full border inline-flex items-center gap-2 text-sm font-semibold min-w-0 ${
           active
-            ? "bg-white text-black border-white"
+            ? "bg-ink text-paper border-ink"
             : "bg-card text-ink border-line active:bg-paper"
         }`}
       >
