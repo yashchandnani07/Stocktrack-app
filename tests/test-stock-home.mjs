@@ -593,13 +593,16 @@ try {
     JSON.stringify(sb.staff)
   );
   check(
-    "staff bootstrap: entries are own only",
+    "staff bootstrap: entries are own + others' Stock Out (checker), no others' Stock In",
     Array.isArray(sb.entries) &&
-      sb.entries.length === 4 &&
-      sb.entries.every((e) => e.addedBy === "prashant") &&
-      ["OUT3294", "OUT3295", "OUT3296", "IN18"].every((n) =>
+      sb.entries.length === 6 &&
+      sb.entries.every(
+        (e) => e.addedBy === "prashant" || e.type === "store_out"
+      ) &&
+      ["OUT3294", "OUT3295", "OUT3296", "IN18", "S41", "S42"].every((n) =>
         sb.entries.some((e) => e.number === n)
-      ),
+      ) &&
+      !sb.entries.some((e) => ["P6", "P7"].includes(e.number)),
     JSON.stringify(sb.entries?.map((e) => `${e.number}:${e.addedBy}`))
   );
   check(

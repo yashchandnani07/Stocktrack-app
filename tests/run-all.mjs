@@ -6,7 +6,7 @@
  *                          [--no-template] [--build] [--suffix <runid>]
  *
  * Suites: login items party new-entry entries staff-settings stock-home
- * csv low-stock offline item-detail fixes-round activities
+ * csv low-stock offline item-detail fixes-round activities transfer-checker
  * (default: all). Each suite gets:
  *   - its own database stocktrack_test_<feature>_<runid>, logical-cloned
  *     from the seeded template by scripts/test-db.mjs (all databases are
@@ -51,6 +51,7 @@ const SUITES = {
   "item-detail": "test-item-detail.mjs",
   "fixes-round": "test-fixes-round.mjs",
   activities: "test-activities.mjs",
+  "transfer-checker": "test-transfer-checker.mjs",
 };
 
 const args = process.argv.slice(2);

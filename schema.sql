@@ -273,3 +273,51 @@ create index if not exists activity_logs_actor_idx
   on activity_logs (actor_user_id, id desc);
 create index if not exists activity_logs_action_idx
   on activity_logs (action, id desc);
+-- Transfer checker: receiver verification of a Stock Out entry.
+-- Stock Out from the godown is mostly a transfer (e.g. GD to Manora):
+-- the receiver counts what actually arrived and records it here.
+-- A check NEVER creates a Stock In entry and never changes stock.
+-- Re-checking inserts a new row; the latest check per entry wins and
+-- the full history is kept. sent_qty is a snapshot of the entry line
+-- at check time, so a later owner edit of the entry cannot rewrite
+-- what was checked. Extra items that arrived but were not on the
+-- entry are lines with sent_qty = 0.
+-- Idempotent like the rest of this file. Apply to production as SQL
+-- ONLY, after a DB backup, immediately before deploying matching code.
+-- ---------------------------------------------------------------------------
+create table if not exists entry_checks (
+  id                 text primary key,
+  entry_id           text not null references entries(id) on delete cascade,
+  status             text not null check (status in ('matched', 'mismatch')),
+  checked_by         text not null,           -- checker display name
+  checked_by_user_id text references users(id) on delete set null,
+  -- Client-generated idempotency key: a retried submit returns the
+  -- existing check instead of recording a second one.
+  client_id          text,
+  created_at         timestamptz not null default now()
+);
+create unique index if not exists entry_checks_client_id_uidx
+  on entry_checks (client_id) where client_id is not null;
+create index if not exists entry_checks_entry_time_idx
+  on entry_checks (entry_id, created_at desc, id desc);
+
+create table if not exists entry_check_lines (
+  id           bigint generated always as identity primary key,
+  check_id     text not null references entry_checks(id) on delete cascade,
+  item_id      text not null references items(id),
+  sent_qty     numeric not null check (sent_qty >= 0),
+  received_qty numeric not null check (received_qty >= 0),
+  unique (check_id, item_id)
+);
+create index if not exists entry_check_lines_check_idx
+  on entry_check_lines (check_id);
+create index if not exists entry_check_lines_item_idx
+  on entry_check_lines (item_id);
+
+-- Permission rules for checks (enforced in src/app/api/entries/[id]/check):
+--   * ANY logged-in user (owner, staff, no-role staff) may check ANY
+--     Stock Out entry -- the receiver can be anyone on the app.
+--   * The checker payload carries only that entry's sent quantities,
+--     the check result, and the entry warehouse's item name/unit
+--     catalog for extra items -- never stock totals or inventory
+--     quantities. Someone else's Stock In stays invisible to staff.

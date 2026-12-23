@@ -48,6 +48,20 @@ Bottom navigation: **Party · Entries · Stock · Items · Settings**.
   printable entry slip (items and quantities); owner can edit (including
   **Add item** to add new lines to an existing entry) or delete previous
   entries and stock recalculates automatically.
+- **Transfer checker** — Stock Out from the godown is mostly a transfer
+  (e.g. GD to Manora), so every Stock Out entry has a **Check** button.
+  The receiver (any logged-in user — owner, staff, anyone) counts what
+  arrived against the pre-listed sent items (Sent / Received per item,
+  unit shown, "All received as sent" fast path, tap Sent to fill, extra
+  items can be added by search). Submit records **Matched** or
+  **Mismatch** with a red **Not matching** section (short / not received
+  / extra per product), shown live while counting, on the result and in
+  the entry detail. Cards show "Stock out by <name> · Checked by <name>"
+  with a tick/warning; once checked, the Check button is replaced by
+  tappable "Checked by <name>" opening the check detail + re-check
+  (latest check wins, history kept). Counted quantities autosave as a
+  per-user draft; offline counting works but Submit needs internet
+  (draft kept). A check never creates a Stock In and never changes stock.
 - **New Entry** — Stock In / Stock Out forms with optional party selector
   sheet, category sheet with counts, item picker with available stock and
   quantity entry, auto entry numbers (IN19, OUT3297). Overselling is blocked.
@@ -79,8 +93,11 @@ Bottom navigation: **Party · Entries · Stock · Items · Settings**.
 
 - **Staff**: Stock In / Stock Out only, only in the warehouse the owner
   assigned; cannot view inventory (no stock quantities or reports);
-  cannot delete items; cannot edit or delete previous entries; sees only
-  their own entries.
+  cannot delete items; cannot edit or delete previous entries; sees their
+  own entries plus Stock Out entries (for transfer checking).
+- **Transfer checking**: any logged-in user may check any Stock Out
+  entry, whichever warehouse — the checker only ever shows that entry's
+  sent quantities and the check result, never stock totals.
 - **Owner**: full access, including editing previous entries to fix mistakes
   (stock recalculates), managing staff, items, categories and parties.
 
@@ -93,7 +110,8 @@ Data lives in Neon Postgres; the API routes under `src/app/api/**` are the
 only data layer and enforce permissions server-side on every route.
 `schema.sql` is idempotent (`if not exists` throughout) and mirrors
 `src/lib/types.ts`: businesses, categories, items, parties, staff, entries,
-entry_lines, entry_counters, plus `users` (scrypt-hashed passwords), DB
+entry_lines, entry_counters, entry_checks + entry_check_lines (transfer
+checker), plus `users` (scrypt-hashed passwords), DB
 `sessions` (only the SHA-256 hash of the `st_session` cookie token is
 stored, 30-day expiry) and an `item_stock` view. Stock is always derived:
 opening stock + Stock In quantities − Stock Out quantities. Entry creation,
@@ -109,7 +127,10 @@ schema (which the seed script does) is the whole migration.
 
 API: `POST /api/auth/login|logout`, `GET /api/auth/me`,
 `GET /api/bootstrap` (role-filtered full state — staff get only their
-assigned business, no stock quantities/phones, only their own entries),
+assigned business, no stock quantities/phones, their own entries plus
+Stock Out entries with latest-check summaries),
+`GET|POST /api/entries/[id]/check` + `GET /api/transfer-checks`
+(transfer checker, any logged-in user, sent quantities only),
 owner-only CSV import (`POST /api/items/import`), and owner-only CRUD for
 categories/items/parties/staff plus entry
 create/edit/delete (staff may create store_in/store_out in their assigned

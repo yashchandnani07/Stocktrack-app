@@ -41,8 +41,17 @@ Permissions (`permissions` from useStore, enforced in store actions too):
 - Staff: `canViewInventory=false` (NEVER show stock quantities/reports),
   `canDeleteItems=false`, `canEditEntries=false`, `canManageCatalog=false`,
   `canManageStaff=false`, `allowedEntryTypes=['store_in','store_out']`,
-  `assignedBusinessId` = only warehouse they may use. Staff see only their own entries
-  (filter `entry.addedBy === currentStaff.name`).
+  `assignedBusinessId` = only warehouse they may use. Staff bootstrap carries
+  their own entries plus Stock Out entries in the assigned warehouse
+  (transfer checker); other warehouses' Stock Out comes from
+  `GET /api/transfer-checks`.
+- Transfer checker: `canCheckEntries=true` for ANY logged-in user — anyone
+  may check any Stock Out entry (`/entry/[id]/check`,
+  `GET|POST /api/entries/[id]/check`). Entry `check` summary rides the
+  bootstrap; `actions.applyEntryCheck(id, summary)` patches badges after a
+  submit. Checker payloads carry sent quantities only, never stock totals.
+  A check never creates a Stock In. Offline submit is blocked (draft in
+  `src/lib/checkDraft.ts` keeps counted quantities).
 
 Formatting: `@/lib/format` → `formatQty`, `formatDate`, `formatDateTime`, `monthName`, `toDateInputValue`.
 
@@ -61,7 +70,8 @@ Bottom nav already rendered by layout — do not add another.
 
 ## Routes
 - `/` Stock home · `/entry` Entries · `/entry/new?type=store_in|store_out`
-- `/entry/[id]` entry detail · `/items` Items & Categories · `/party` Party · `/party/[id]` party detail
+- `/entry/[id]` entry detail · `/entry/[id]/check` transfer checker ·
+  `/items` Items & Categories · `/party` Party · `/party/[id]` party detail
 - `/settings` Staff & Settings · `/reports` Reports / Detailed Summary
 
 Wait for `hydrated` before rendering data-dependent UI (show nothing or a simple "Loading…" text).

@@ -2,6 +2,7 @@ import { query } from "./db";
 import type { AuthUser } from "./auth";
 import { iso, num } from "./http";
 import { ENTRY_TYPES, serializeEntry, type EntryRow } from "./entries";
+import { latestCheckSummaries } from "./checks";
 
 /**
  * The bootstrap payload: everything the client store needs in one
@@ -51,7 +52,7 @@ function identity(user: AuthUser) {
 }
 
 async function ownerBootstrap(user: AuthUser) {
-  const [businesses, categories, items, parties, staff, entries, lines, counters] =
+  const [businesses, categories, items, parties, staff, entries, lines, counters, checks] =
     await Promise.all([
       query<BusinessRow>("select id, name from businesses order by created_at, name"),
       query<CategoryRow>("select id, business_id, name from categories order by name"),
@@ -80,6 +81,8 @@ async function ownerBootstrap(user: AuthUser) {
         "select entry_id, item_id, qty from entry_lines order by id"
       ),
       query<CounterRow>("select business_id, type, next_number from entry_counters"),
+      // Latest transfer-check summary per Stock Out entry (badge).
+      latestCheckSummaries(null),
     ]);
 
   const linesByEntry = groupLines(lines);
@@ -125,7 +128,9 @@ async function ownerBootstrap(user: AuthUser) {
       businessId: (s.business_id as string | null) ?? null,
       addedOn: iso(s.added_on),
     })),
-    entries: entries.map((e) => serializeEntry(e, linesByEntry.get(e.id) ?? [])),
+    entries: entries.map((e) =>
+      serializeEntry(e, linesByEntry.get(e.id) ?? [], checks)
+    ),
     counters: countersObject(counters, businesses.map((b) => b.id), ENTRY_TYPES),
     currentBusinessId: businesses[0]?.id ?? null,
     ...identity(user),
@@ -134,7 +139,14 @@ async function ownerBootstrap(user: AuthUser) {
 
 /**
  * Staff bootstrap is filtered here, server-side: assigned business only,
- * no stock quantities/phones, only their own entries.
+ * no stock quantities/phones. Entries are their own (Stock In + Out)
+ * PLUS other people's Stock Out entries in the assigned warehouse, so
+ * the receiver can verify a transfer someone else sent (transfer
+ * checker; Stock Out in other warehouses is reached via the
+ * /api/transfer-checks discovery list). Other people's Stock In
+ * entries stay invisible, and the
+ * only quantities staff ever receive are entry sent quantities and
+ * check results -- never inventory/stock totals.
  */
 async function staffBootstrap(user: AuthUser) {
   const businessId = user.assignedBusinessId;
@@ -154,7 +166,7 @@ async function staffBootstrap(user: AuthUser) {
     };
   }
 
-  const [businesses, categories, items, parties, entries, lines, counters] =
+  const [businesses, categories, items, parties, entries, lines, counters, checks] =
     await Promise.all([
       query<BusinessRow>("select id, name from businesses where id = $1", [businessId]),
       query<CategoryRow>(
@@ -171,11 +183,15 @@ async function staffBootstrap(user: AuthUser) {
         "select id, name from parties where business_id = $1 order by name",
         [businessId]
       ),
+      // Own entries (both types) + anyone's Stock Out in this
+      // warehouse (transfer checker). Others' Stock In stays hidden.
       query<EntryRow>(
         `select id, business_id, type, number, date, party_id, added_by, note
            from entries
           where business_id = $1
-            and (added_by_user_id = $2 or (added_by_user_id is null and added_by = $3))
+            and (added_by_user_id = $2
+                 or (added_by_user_id is null and added_by = $3)
+                 or type = 'store_out')
           order by date desc, id desc`,
         [businessId, user.id, user.staffName ?? ""]
       ),
@@ -184,7 +200,9 @@ async function staffBootstrap(user: AuthUser) {
            from entry_lines l
            join entries e on e.id = l.entry_id
           where e.business_id = $1
-            and (e.added_by_user_id = $2 or (e.added_by_user_id is null and e.added_by = $3))
+            and (e.added_by_user_id = $2
+                 or (e.added_by_user_id is null and e.added_by = $3)
+                 or e.type = 'store_out')
           order by l.id`,
         [businessId, user.id, user.staffName ?? ""]
       ),
@@ -193,6 +211,7 @@ async function staffBootstrap(user: AuthUser) {
           where business_id = $1 and type in ('store_in', 'store_out')`,
         [businessId]
       ),
+      latestCheckSummaries(businessId),
     ]);
 
   const linesByEntry = groupLines(lines);
@@ -220,7 +239,9 @@ async function staffBootstrap(user: AuthUser) {
         businessId,
       },
     ],
-    entries: entries.map((e) => serializeEntry(e, linesByEntry.get(e.id) ?? [])),
+    entries: entries.map((e) =>
+      serializeEntry(e, linesByEntry.get(e.id) ?? [], checks)
+    ),
     counters: countersObject(counters, [businessId], ["store_in", "store_out"]),
     currentBusinessId: businessId,
     ...identity(user),

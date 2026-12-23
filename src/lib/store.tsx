@@ -13,6 +13,7 @@ import type {
   AppState,
   Category,
   Entry,
+  EntryCheckSummary,
   EntryLine,
   EntryType,
   Item,
@@ -22,6 +23,7 @@ import type {
 import { entryDirection } from "./types";
 import { clearFilterSort } from "./itemFilter";
 import { clearAllEntryDrafts } from "./entryDraft";
+import { clearAllCheckDrafts } from "./checkDraft";
 import { applyFontSizeForUser } from "./fontSize";
 import { applyThemeForUser } from "./theme";
 import type { ImportRow, ImportSummary } from "./csv";
@@ -69,6 +71,11 @@ export interface Permissions {
   allowedEntryTypes: EntryType[];
   /** For staff: the only warehouse/business they may work in. */
   assignedBusinessId: string | null;
+  /**
+   * Transfer checker: any logged-in user may verify any Stock Out
+   * entry — the receiver can be anyone on the app.
+   */
+  canCheckEntries: boolean;
 }
 
 export function permissionsFor(state: AppState): Permissions {
@@ -83,6 +90,7 @@ export function permissionsFor(state: AppState): Permissions {
       canManageCatalog: true,
       allowedEntryTypes: ["store_in", "store_out"],
       assignedBusinessId: null,
+      canCheckEntries: true,
     };
   }
   const me = state.staff.find((s) => s.id === state.session.staffId);
@@ -98,6 +106,7 @@ export function permissionsFor(state: AppState): Permissions {
     allowedEntryTypes:
       me?.role === "operator" ? ["store_in", "store_out"] : [],
     assignedBusinessId: me?.businessId ?? null,
+    canCheckEntries: true,
   };
 }
 
@@ -350,6 +359,27 @@ function normStaff(s: any): StaffMember {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+function normCheckSummary(c: any): EntryCheckSummary | null {
+  if (!c || (c.status !== "matched" && c.status !== "mismatch")) return null;
+  return {
+    status: c.status,
+    checkedBy: c.checkedBy ?? "",
+    checkedAt: c.checkedAt ?? "",
+    shortQty: c.shortQty ?? 0,
+    extraQty: c.extraQty ?? 0,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    differences: (c.differences ?? []).map((d: any) => ({
+      itemId: d.itemId,
+      name: d.name ?? "Item",
+      unit: d.unit ?? "Piece",
+      sentQty: d.sentQty ?? 0,
+      receivedQty: d.receivedQty ?? 0,
+      diff: d.diff ?? 0,
+    })),
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function normEntry(e: any): Entry {
   return {
     id: e.id,
@@ -364,6 +394,9 @@ function normEntry(e: any): Entry {
     ),
     addedBy: e.addedBy ?? "",
     note: e.note ?? "",
+    // Present (possibly null) only when the payload carries check
+    // data; absent on create/edit responses and old caches.
+    ...("check" in e ? { check: normCheckSummary(e.check) } : {}),
   };
 }
 
@@ -593,6 +626,11 @@ export interface Actions {
     patch: Partial<Pick<Entry, "partyId" | "lines" | "date" | "note" | "type">>
   ) => Promise<Result<Entry>>;
   deleteEntry: (id: string) => Promise<Result>;
+  /**
+   * Patch an entry's latest-check summary after a transfer check is
+   * saved, so badges update without a bootstrap refetch.
+   */
+  applyEntryCheck: (entryId: string, summary: EntryCheckSummary) => void;
   /** Remove a queued (unsynced) entry from this phone. */
   discardQueuedEntry: (clientId: string) => Promise<void>;
   /** Edit quantities of a needs-attention entry and retry syncing it. */
@@ -617,6 +655,13 @@ interface StoreContextValue {
   online: boolean;
   /** True when showing cached data (could not reach server). */
   usingCache: boolean;
+  /**
+   * True while the first fresh bootstrap after a snapshot paint is
+   * still in flight. The snapshot is not "offline" yet — the status
+   * bar stays hidden until that fetch succeeds (fresh) or fails
+   * (genuinely stale).
+   */
+  revalidating: boolean;
   /** ISO time of last successful bootstrap sync, if known. */
   lastSyncAt: string | null;
   /** This login's queued entries on this phone (pending + failed). */
@@ -648,6 +693,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   /* Offline write-queue state (Phase 3). */
   const [online, setOnline] = useState(true);
   const [usingCache, setUsingCache] = useState(false);
+  const [revalidating, setRevalidating] = useState(false);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [outbox, setOutbox] = useState<OutboxRecord[]>([]);
   const [syncing, setSyncing] = useState(false);
@@ -732,10 +778,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // anyway so nothing typed leaks to the next login on this phone.
     // (Font size is the exception: it is kept per user on purpose.)
     clearAllEntryDrafts();
+    clearAllCheckDrafts();
     // Queued entries stay in IndexedDB under their owner's login; they
     // are only hidden from this (now logged-out) session.
     setOutbox([]);
     setUsingCache(false);
+    setRevalidating(false);
     commitState(EMPTY_STATE);
   }, [commitState]);
 
@@ -752,6 +800,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ) {
         clearFilterSort();
         clearAllEntryDrafts();
+        clearAllCheckDrafts();
       }
       if (body?.user) userRef.current = body.user as AuthUser;
       const next = normalizeBootstrap(body, userRef.current);
@@ -907,8 +956,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const syncNow = useCallback(() => {
     backoffRef.current = 0;
-    void flushQueue();
-  }, [flushQueue]);
+    void (async () => {
+      // Tapping the status bar retries everything: fresh data first
+      // (clears a stale-cache banner), then the offline queue.
+      if (userRef.current) await refetch();
+      await flushQueue();
+    })();
+  }, [flushQueue, refetch]);
 
   /** Restore the IndexedDB bootstrap cache when the server is unreachable. */
   const restoreFromCache = useCallback(
@@ -940,11 +994,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       commitState(snap.state);
       setUsingCache(true);
+      // Not offline yet: a fresh fetch is about to run. The status
+      // bar must not claim "Offline" during this window (it did on
+      // every reload while online); it appears only if the fetch
+      // fails or the device is really offline.
+      setRevalidating(true);
       setLastSyncAt(new Date(snap.savedAt).toISOString());
       setHydrated(true);
       void refreshOutbox();
     }
     const fresh = await refetch();
+    setRevalidating(false);
     if (fresh) {
       await refreshOutbox();
       void flushQueue(); // launch trigger
@@ -1112,8 +1172,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           userRef.current &&
           res.body?.user &&
           (res.body.user as AuthUser).id !== userRef.current.id
-        )
+        ) {
           clearAllEntryDrafts();
+          clearAllCheckDrafts();
+        }
         // Login returns user + bootstrap in one response: paint now,
         // no /me or bootstrap round trip. Fall back to a refetch only
         // if the payload is missing.
@@ -1611,8 +1673,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               })
             : undefined,
           apply: (s, body) => {
-            const entry = normEntry(body.entry);
             const current = s.entries.find((e) => e.id === id);
+            // Edit responses carry no check data; keep the known
+            // latest-check summary (the snapshot is unaffected).
+            const entry = {
+              ...normEntry(body.entry),
+              ...(current && "check" in current
+                ? { check: current.check }
+                : {}),
+            };
             const items = current
               ? adjustItemStock(adjustItemStock(s.items, current, -1), entry, 1)
               : s.items;
@@ -1647,6 +1716,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           apply: applyDelete,
         });
       },
+      applyEntryCheck(entryId, summary) {
+        const s = get();
+        if (!s.entries.some((e) => e.id === entryId)) return;
+        const next = {
+          ...s,
+          entries: s.entries.map((e) =>
+            e.id === entryId ? { ...e, check: summary } : e
+          ),
+        };
+        commitState(next);
+        persist(next);
+      },
+
       async discardQueuedEntry(clientId) {
         await removeOutboxRecord(clientId);
         await refreshOutbox();
@@ -1702,6 +1784,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       retryLoad,
       online,
       usingCache,
+      revalidating,
       lastSyncAt,
       outbox,
       syncing,
@@ -1717,6 +1800,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     retryLoad,
     online,
     usingCache,
+    revalidating,
     lastSyncAt,
     outbox,
     syncing,

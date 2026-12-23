@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { Card } from "@/components/ui";
 import { formatDateTime, formatQty } from "@/lib/format";
-import { entryQtyTotal } from "@/lib/store";
+import { entryQtyTotal, useStore } from "@/lib/store";
 import { ENTRY_TYPE_LABEL, type Entry } from "@/lib/types";
+import CheckBadge, { CheckAction, CheckStatusIcon } from "./CheckBadge";
 import { TYPE_BADGE_CLASS, type ResolvedLine } from "./shared";
 
 export default function EntryCard({
@@ -18,6 +19,9 @@ export default function EntryCard({
   partyName: string | null;
   lines: ResolvedLine[];
 }) {
+  const { permissions } = useStore();
+  const isOut = entry.type === "store_out";
+
   return (
     <Card className="overflow-hidden">
       <Link href={`/entry/${entry.id}`} className="block p-4 active:bg-paper">
@@ -30,8 +34,34 @@ export default function EntryCard({
               {businessName} · {formatDateTime(entry.date)}
             </p>
             <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
-              Added by {entry.addedBy}
-              {partyName ? ` · ${partyName}` : ""}
+              {isOut ? (
+                <>
+                  Stock out by {entry.addedBy}
+                  {entry.check ? (
+                    <>
+                      {" · "}
+                      <span
+                        className={`inline-flex items-center gap-1 font-semibold ${
+                          entry.check.status === "matched"
+                            ? "text-accent"
+                            : "text-danger"
+                        }`}
+                      >
+                        Checked by {entry.check.checkedBy}
+                        <CheckStatusIcon
+                          matched={entry.check.status === "matched"}
+                        />
+                      </span>
+                    </>
+                  ) : null}
+                  {partyName ? ` · ${partyName}` : ""}
+                </>
+              ) : (
+                <>
+                  Added by {entry.addedBy}
+                  {partyName ? ` · ${partyName}` : ""}
+                </>
+              )}
             </p>
           </div>
           <span
@@ -63,26 +93,59 @@ export default function EntryCard({
         </div>
       </Link>
 
-      {entry.type === "store_out" && (
-        <Link
-          href={`/entry/${entry.id}?slip=1`}
-          className="flex items-center justify-between min-h-[44px] px-4 border-t border-line text-sm font-semibold text-accent active:bg-accent-soft"
-        >
-          View entry slip
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+      {isOut && (
+        <div className="border-t border-line px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Unchecked: Not checked + Check button. Checked: the
+                button is replaced by tappable "Checked by <name>". */}
+            {entry.check ? (
+              <span className="text-[length:calc(12px_*_var(--st-font-scale,1))] font-medium text-danger">
+                {entry.check.status === "mismatch"
+                  ? entry.check.differences
+                      .map(
+                        (d) =>
+                          `${d.name} ${
+                            d.sentQty > 0 && d.receivedQty === 0
+                              ? "not received"
+                              : d.diff < 0
+                                ? `short by ${-d.diff}`
+                                : `extra ${d.diff}`
+                          }`
+                      )
+                      .join(" · ")
+                  : ""}
+              </span>
+            ) : (
+              <CheckBadge check={entry.check} />
+            )}
+            {permissions.canCheckEntries && (
+              <CheckAction
+                entryId={entry.id}
+                entryNumber={entry.number}
+                check={entry.check}
+              />
+            )}
+          </div>
+          <Link
+            href={`/entry/${entry.id}?slip=1`}
+            className="mt-1 flex min-h-[44px] items-center justify-between text-sm font-semibold text-accent active:opacity-70"
           >
-            <path d="M9 5l7 7-7 7" />
-          </svg>
-        </Link>
+            View entry slip
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 5l7 7-7 7" />
+            </svg>
+          </Link>
+        </div>
       )}
     </Card>
   );

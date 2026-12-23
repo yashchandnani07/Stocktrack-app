@@ -16,6 +16,7 @@ export default function OfflineStatus() {
     state,
     online,
     usingCache,
+    revalidating,
     lastSyncAt,
     outbox,
     syncing,
@@ -86,16 +87,23 @@ export default function OfflineStatus() {
   let statusText: string | null = null;
   if (loggedIn) {
     if (syncing) statusText = "Syncing…";
-    else if (!online || usingCache) {
+    else if (!online || (usingCache && !revalidating)) {
+      // Genuinely offline, or the fresh fetch after a snapshot paint
+      // failed. While that fetch is still running online, no banner:
+      // the data is being refreshed, not stale.
       const time = lastSyncAt
         ? new Date(lastSyncAt).toLocaleTimeString([], {
             hour: "numeric",
             minute: "2-digit",
           })
         : null;
-      statusText = time
-        ? `Offline — showing data from ${time}`
-        : "Offline";
+      statusText = !online
+        ? time
+          ? `Offline — showing data from ${time}`
+          : "Offline"
+        : time
+          ? `Can't reach server — showing data from ${time}`
+          : "Can't reach server";
       if (pending > 0) statusText += ` · ${pending} pending`;
     } else if (failed > 0)
       statusText = `${failed} ${
