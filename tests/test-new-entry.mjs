@@ -2,7 +2,10 @@
 //
 // Covers: owner Stock In end-to-end (legacy type=purchase URL forced to
 // Stock In, party sheet incl. add-new-party plain reference, full-page
-// item search with qty box per row and NO available stock/category,
+// item search with qty box per row, owner rows showing available
+// qty + unit under the name incl. zero stock and in search results,
+// GD + Glow, Stock In + Stock Out; staff rows unit-only with no
+// quantity anywhere in the staff bootstrap payload; no category,
 // per-type draft autosave/restore, Total qty, save ->
 // IN19 with counters in the response and NO bootstrap refetch, stock up
 // via /api/bootstrap), Stock Out (OUT3297, stock down), second Stock In
@@ -230,15 +233,19 @@ try {
 
   // ---------- 3. Full-page item search + Stock In save ----------
   t = await body();
-  check("entry page: no category chips, no available stock (owner too)",
+  check("entry page: no category chips; owner rows show available qty + unit (incl. 0)",
     !/All Items \(\d+\)/.test(t) && !/Available stock/i.test(t) &&
-      !t.includes("Add category") && t.includes("Bamerica") &&
-      t.includes("tmetal car 350"));
+      !t.includes("Add category") &&
+      /Bamerica\s*\n11 Piece/.test(t) &&
+      /12panda gks242\s*\n0 Piece/.test(t) &&
+      /dnsh teddy small\s*\n24 Piece/.test(t) &&
+      /tmetal car 350\s*\n21 Piece/.test(t),
+    (t.match(/Bamerica[^\n]*\n[^\n]*/) || [""])[0]);
   await page.getByPlaceholder("Search items or barcode").fill("Bamerica");
   await waitForDomStable(page);
   t = await body();
-  check("search Bamerica: only match, no available stock/category",
-    t.includes("Bamerica") && !t.includes("tmetal car 350") &&
+  check("search Bamerica: only match, row shows 11 Piece, no category",
+    /Bamerica\s*\n11 Piece/.test(t) && !t.includes("tmetal car 350") &&
       !/Available stock/i.test(t) && noMoney(t));
   const nums = page.locator('input[type="number"]:visible');
   check("row qty box only: one qty input, no Enter quantity label, no money",
@@ -247,8 +254,9 @@ try {
   await page.getByLabel("Quantity for Bamerica", { exact: true }).fill("4");
   await waitForDomStable(page);
   t = await body();
-  check("sticky bar: 1 item, Total qty 4, no money terms",
-    /1 item · Total qty\s*\n4\b/.test(t) && noMoney(t),
+  check("sticky bar: 1 item, Total qty 4, no money terms; available stays 11 (no projection)",
+    /1 item · Total qty\s*\n4\b/.test(t) && noMoney(t) &&
+      /Bamerica\s*\n11 Piece/.test(t) && !/Bamerica\s*\n15 Piece/.test(t),
     (t.match(/1 item[^\n]*\n[^\n]*/) || [""])[0]);
   await screenshot(page, "newentry-picker");
   await page.getByPlaceholder("Search items or barcode").fill("");
@@ -326,8 +334,9 @@ try {
   await page.locator("div.fixed button", { hasText: "Alto" }).first().click();
   await waitForDomStable(page);
   const outPick = await pickerAdd("tmetal car 350", 2, { shot: "newentry-stock-out-picker" });
-  check("stock-out search: qty-only row box, no available stock, no money",
+  check("stock-out search: qty row box, owner row shows 21 Piece, no money",
     outPick.numInputs === 1 &&
+      /tmetal car 350\s*\n21 Piece/.test(outPick.sheetText) &&
       !/Available stock/i.test(outPick.sheetText) && noMoney(outPick.sheetText),
     `numberInputs=${outPick.numInputs}`);
   t = await body();
@@ -348,8 +357,9 @@ try {
   t = await body();
   check("stock_in form: number IN20", /\bIN20\b/.test(t));
   const inPick = await pickerAdd("bk wall clock", 1);
-  check("stock_in search: qty-only row box, no available stock, no money",
+  check("stock_in search: qty row box, owner row shows 11 Piece, no money",
     inPick.numInputs === 1 &&
+      /bk wall clock\s*\n11 Piece/.test(inPick.sheetText) &&
       !/Available stock/i.test(inPick.sheetText) && noMoney(inPick.sheetText));
   await saveAndWaitPath("/entry");
   t = await body();
@@ -366,8 +376,9 @@ try {
   check("store_out form: number OUT3298", /\bOUT3298\b/.test(t));
   await pickerAdd("Bamerica", 999);
   t = await body();
-  check("owner entry page: no available-stock warning before save",
-    !/Only 15/.test(t) && !/Available stock/i.test(t));
+  check("owner entry page: row shows 15 Piece, no oversell warning before save",
+    /Bamerica\s*\n15 Piece/.test(t) &&
+      !/Only 15/.test(t) && !/Available stock/i.test(t));
   await page.getByRole("button", { name: /^Save .* Entry$/ }).click();
   await waitBody(/Only 15 Piece of Bamerica in stock/);
   t = await body();
@@ -395,8 +406,9 @@ try {
     (await page.getByLabel("Quantity for Bamerica", { exact: true }).inputValue()) === "" &&
       /0 items · Total qty/.test(t));
   const outPick2 = await pickerAdd("bk wall clock", 1);
-  check("store_out search: qty-only row box, no available stock, no money",
+  check("store_out search: qty row box, owner row shows 12 Piece after Stock In, no money",
     outPick2.numInputs === 1 &&
+      /bk wall clock\s*\n12 Piece/.test(outPick2.sheetText) &&
       !/Available stock/i.test(outPick2.sheetText) && noMoney(outPick2.sheetText));
   await saveAndWaitPath("/entry");
   t = await body();
@@ -437,12 +449,17 @@ try {
   // ---------- 9. Staff: forced Stock In/Out only ----------
   await loginAs(page, "staff");
   boot = await bootstrap();
-  check("staff bootstrap: only GD, items carry no stock fields, no money fields",
+  check("staff bootstrap: only GD, item keys exactly id/business/category/name/barcode/unit (no qty leak), no money fields",
     boot.businesses.length === 1 && boot.businesses[0].id === "biz-gd" &&
-      boot.items.every((i) => i.availableStock === undefined &&
-        i.openingStock === undefined && i.totalIn === undefined) &&
+      boot.items.length > 0 &&
+      boot.items.every((i) =>
+        JSON.stringify(Object.keys(i).sort()) ===
+          '["barcode","businessId","categoryId","id","name","unit"]' &&
+        i.availableStock === undefined && i.openingStock === undefined &&
+        i.totalIn === undefined && i.totalOut === undefined &&
+        i.lowStockThreshold === undefined) &&
       moneyKeys(boot).length === 0,
-    `businesses=${boot.businesses.map((b) => b.id).join(",")}`);
+    `businesses=${boot.businesses.map((b) => b.id).join(",")} itemKeys=${JSON.stringify(Object.keys(boot.items[0] ?? {}).sort())}`);
   check("staff bootstrap: counters only store_in/store_out, entries own only",
     Object.keys(boot.counters).every((k) => /^biz-gd:(store_in|store_out)$/.test(k)) &&
       boot.entries.every((e) => e.addedBy === "prashant" && lineKeysOk(e)),
@@ -460,9 +477,12 @@ try {
     (t.match(/Stock in number\s*\n?\s*(\S+)/) || [])[1] || "?");
   await openDetails();
   t = await body();
-  check("staff form: quantity-only, no available stock, no number-edit",
+  check("staff form: rows unit-only (no qty + unit anywhere), no number-edit",
     noMoney(t) && !/Available stock/i.test(t) &&
-      (await btn("Edit").count()) === 0);
+      /Bamerica\s*\nPiece\b/.test(t) &&
+      !/\d[\d,]* Piece/.test(t) &&
+      (await btn("Edit").count()) === 0,
+    (t.match(/Bamerica[^\n]*\n[^\n]*/) || [""])[0]);
   await screenshot(page, "newentry-staff");
 
   // Staff party sheet: no add party, no phones.
@@ -480,9 +500,12 @@ try {
   await page.getByPlaceholder("Search items or barcode").fill("dnsh teddy small");
   await waitForDomStable(page);
   t = await body();
-  check("staff search: no add item/category, no available, no chips, no money",
+  check("staff search: row unit-only, no add item/category, no chips, no money",
     !t.includes("Add new item") && !t.includes("Add category") &&
-      !/Available stock/i.test(t) && !/All Items/.test(t) && noMoney(t));
+      /dnsh teddy small\s*\nPiece\b/.test(t) &&
+      !/\d[\d,]* Piece/.test(t) &&
+      !/Available stock/i.test(t) && !/All Items/.test(t) && noMoney(t),
+    (t.match(/dnsh teddy small[^\n]*\n[^\n]*/) || [""])[0]);
   const staffNums = page.locator('input[type="number"]:visible');
   check("staff search: qty-only row box",
     (await staffNums.count()) === 1, `numberInputs=${await staffNums.count()}`);
@@ -508,8 +531,9 @@ try {
   await gotoForm("/entry/new?type=store_out", /Stock going out of the store/);
   await pickerAdd("Bamerica", 999);
   t = await body();
-  check("staff form: no inline available-qty warning",
-    !/Only \d+/.test(t) && !/Available stock/i.test(t) && noMoney(t));
+  check("staff Stock Out form: row unit-only, no inline available-qty warning",
+    /Bamerica\s*\nPiece\b/.test(t) && !/\d[\d,]* Piece/.test(t) &&
+      !/Only \d+/.test(t) && !/Available stock/i.test(t) && noMoney(t));
   await page.getByRole("button", { name: /^Save .* Entry$/ }).click();
   await waitBody(/Not enough stock of Bamerica/);
   t = await body();
@@ -577,6 +601,45 @@ try {
       stockOf(boot, "tmetal car 350") === 19 &&
       stockOf(boot, "bk wall clock") === 11,
     `dnsh=${stockOf(boot, "dnsh teddy small")} Bamerica=${stockOf(boot, "Bamerica")} tmetal=${stockOf(boot, "tmetal car 350")} bk=${stockOf(boot, "bk wall clock")}`);
+
+  // ---------- 13. Owner warehouse switch: Glow rows, then back to GD ----------
+  // Glow seed: glow star figure 20 opening + 10 Stock In = 30;
+  // glow metal car 13. Cross-check the row against item-detail remaining.
+  const glowDetail = await apiFetch(page, "/api/items/item-glow-star/detail");
+  check("item-detail remaining for glow star figure is 30 Piece",
+    glowDetail.status === 200 &&
+      glowDetail.body?.remaining === 30 &&
+      glowDetail.body?.unit === "Piece",
+    `status=${glowDetail.status} remaining=${glowDetail.body?.remaining}`);
+  await gotoForm("/entry/new?type=store_in&business=biz-glow", /Stock coming into the store/);
+  await waitBody(/glow star figure/);
+  t = await body();
+  check("Glow Stock In rows: glow star 30 Piece, glow metal car 13 Piece, no GD items",
+    /glow star figure\s*\n30 Piece/.test(t) &&
+      /glow metal car\s*\n13 Piece/.test(t) &&
+      !t.includes("Bamerica") && noMoney(t),
+    (t.match(/glow star figure[^\n]*\n[^\n]*/) || [""])[0]);
+  await page.getByPlaceholder("Search items or barcode").fill("glow star");
+  await waitForDomStable(page);
+  t = await body();
+  check("Glow search result row shows 30 Piece",
+    /glow star figure\s*\n30 Piece/.test(t) &&
+      !t.includes("glow metal car") && noMoney(t));
+  await page.getByPlaceholder("Search items or barcode").fill("");
+  await waitForDomStable(page);
+  await clickBtn("Stock Out");
+  t = await body();
+  check("Glow Stock Out rows show same available qty + unit",
+    /Save Stock Out Entry/.test(t) &&
+      /glow star figure\s*\n30 Piece/.test(t) &&
+      /glow metal car\s*\n13 Piece/.test(t) && noMoney(t));
+  await gotoForm("/entry/new?type=store_in&business=biz-gd", /Stock coming into the store/);
+  await waitBody(/Bamerica/);
+  t = await body();
+  check("switch back to GD: Bamerica row back to 15 Piece, Glow items gone",
+    /Bamerica\s*\n15 Piece/.test(t) &&
+      !t.includes("glow star figure") && noMoney(t),
+    (t.match(/Bamerica[^\n]*\n[^\n]*/) || [""])[0]);
 
   check("no pageerrors", pageErrors.length === 0,
     pageErrors.join(" | ") || "none");

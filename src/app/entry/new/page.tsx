@@ -23,7 +23,8 @@ import {
 
 /**
  * Stock In / Stock Out: the item search IS the page. Rows show name +
- * unit with a quantity box on the right; party/date/number live in a
+ * available qty/unit (owner; unit only for staff) with a quantity box
+ * on the right; party/date/number live in a
  * collapsed details row so as many items as possible stay visible.
  * The in-progress entry autosaves as a draft (per user + type +
  * warehouse) on every change and is restored exactly on return —
