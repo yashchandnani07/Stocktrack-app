@@ -162,7 +162,7 @@ function ItemsPageInner() {
             <div className="px-6 pb-8 flex justify-center">
               <Link
                 href="/"
-                className="min-h-[48px] px-5 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+                className="min-h-[48px] px-5 rounded-xl bg-accent text-onaccent font-semibold text-[length:calc(15px_*_var(--st-font-scale,1))] inline-flex items-center justify-center active:bg-accent-dark"
               >
                 Back to Stock
               </Link>
@@ -193,7 +193,7 @@ function ItemsPageInner() {
           categories.length === 1 ? "category" : "categories"
         }`}
         right={
-          <div className="flex shrink-0 gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               variant="outline"
               disabled={!online}
@@ -214,7 +214,7 @@ function ItemsPageInner() {
         <BusinessSwitcher />
 
         {!online && (
-          <p className="text-[13px] text-muted">Needs internet to make changes.</p>
+          <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">Needs internet to make changes.</p>
         )}
 
         <SearchInput
@@ -347,23 +347,23 @@ function ItemsPageInner() {
                   className="w-full text-left px-4 py-3.5 min-h-[64px] flex items-center gap-3 active:bg-paper"
                 >
                   <div className="flex-1 min-w-0">
-                    <p className="text-[15px] font-semibold text-ink truncate">
+                    <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink truncate">
                       {item.name}
                     </p>
-                    <p className="text-[13px] text-muted truncate mt-0.5">
+                    <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted truncate mt-0.5">
                       {metaParts.join(" · ")}
                     </p>
                   </div>
                   <div className="text-right shrink-0">
                     <p
-                      className={`text-[17px] leading-6 font-bold ${stockColorClass(item, available)}`}
+                      className={`text-[length:calc(17px_*_var(--st-font-scale,1))] leading-6 font-bold ${stockColorClass(item, available)}`}
                     >
                       {formatQty(available)}
-                      <span className="text-[12px] font-semibold text-muted ml-1">
+                      <span className="text-[length:calc(12px_*_var(--st-font-scale,1))] font-semibold text-muted ml-1">
                         {item.unit}
                       </span>
                     </p>
-                    <p className="text-[11px] font-semibold text-muted">
+                    <p className="text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold text-muted">
                       Available stock
                       {available <= 0
                         ? " · out of stock"

@@ -10,7 +10,7 @@ export function PartyStaffBlocked() {
       <PageHeader title="Party" />
       <div className="px-4">
         <Card className="p-5 text-center">
-          <p className="text-[15px] font-semibold text-ink">
+          <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink">
             Parties are managed by the owner.
           </p>
           <p className="text-sm text-muted mt-1">
@@ -18,7 +18,7 @@ export function PartyStaffBlocked() {
           </p>
           <Link
             href="/"
-            className="mt-4 min-h-[48px] px-5 rounded-xl bg-accent text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-accent-dark"
+            className="mt-4 min-h-[48px] px-5 rounded-xl bg-accent text-onaccent font-semibold text-[length:calc(15px_*_var(--st-font-scale,1))] inline-flex items-center justify-center active:bg-accent-dark"
           >
             Go to Stock
           </Link>

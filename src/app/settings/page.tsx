@@ -1,7 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useStore } from "@/lib/store";
+import {
+  FONT_SIZE_OPTIONS,
+  applyFontSize,
+  loadFontSize,
+  saveFontSize,
+  type FontSizeOption,
+} from "@/lib/fontSize";
+import {
+  THEME_OPTIONS,
+  applyTheme,
+  loadTheme,
+  saveTheme,
+  type ThemeId,
+} from "@/lib/theme";
 import type { StaffMember } from "@/lib/types";
 import BusinessSwitcher from "@/components/BusinessSwitcher";
 import { Button, Card, PageHeader } from "@/components/ui";
@@ -18,7 +32,7 @@ function AccountCard() {
   const displayName = state.session.displayName;
   return (
     <Card className="p-4">
-      <h2 className="text-[15px] font-bold text-ink">Account</h2>
+      <h2 className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">Account</h2>
       <p className="mt-1 text-sm text-muted">
         Logged in as{" "}
         <span className="font-semibold text-ink">
@@ -40,6 +54,164 @@ function AccountCard() {
       >
         {loggingOut ? "Logging out…" : "Log out"}
       </Button>
+    </Card>
+  );
+}
+
+function AppearanceCard() {
+  const { state } = useStore();
+  const userId = state.session.authId;
+  const [fontOption, setFontOption] = useState<FontSizeOption>(() =>
+    loadFontSize(userId)
+  );
+  const [theme, setTheme] = useState<ThemeId>(() => loadTheme(userId));
+
+  useEffect(() => {
+    setFontOption(loadFontSize(userId));
+    setTheme(loadTheme(userId));
+  }, [userId]);
+
+  function chooseFont(next: FontSizeOption) {
+    setFontOption(next);
+    applyFontSize(next);
+    if (userId) saveFontSize(userId, next);
+  }
+
+  function chooseTheme(next: ThemeId) {
+    setTheme(next);
+    applyTheme(next);
+    if (userId) saveTheme(userId, next);
+  }
+
+  return (
+    <Card className="p-4">
+      <h2 className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">Appearance</h2>
+      <p className="mt-1 text-sm text-muted">
+        Theme and font size for your login on this phone.
+      </p>
+
+      <h3 className="mt-4 text-sm font-bold text-ink">Theme</h3>
+      <div
+        className="mt-2 grid grid-cols-2 gap-2"
+        role="radiogroup"
+        aria-label="Theme"
+      >
+        {THEME_OPTIONS.map((o) => {
+          const active = theme === o.id;
+          return (
+            <button
+              key={o.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              aria-label={`${o.label} theme`}
+              onClick={() => chooseTheme(o.id)}
+              className={`rounded-xl border p-2.5 text-left ${
+                active
+                  ? "border-accent bg-accent-soft"
+                  : "border-line bg-card active:bg-paper"
+              }`}
+            >
+              {/* Mini preview in the theme's own colors. */}
+              <span
+                aria-hidden="true"
+                className="block rounded-lg p-2"
+                style={{ backgroundColor: o.swatches.paper }}
+              >
+                <span
+                  className="block rounded-md px-2 py-1.5"
+                  style={{ backgroundColor: o.swatches.card }}
+                >
+                  <span
+                    className="block h-2 w-3/4 rounded-full"
+                    style={{ backgroundColor: o.swatches.ink }}
+                  />
+                  <span
+                    className="mt-1.5 block h-2 w-1/2 rounded-full opacity-50"
+                    style={{ backgroundColor: o.swatches.ink }}
+                  />
+                  <span
+                    className="mt-2 block h-3.5 w-10 rounded-full"
+                    style={{ backgroundColor: o.swatches.accent }}
+                  />
+                </span>
+              </span>
+              <span className="mt-2 flex items-center justify-between gap-2 px-0.5">
+                <span className="min-w-0">
+                  <span className="block truncate text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink">
+                    {o.label}
+                  </span>
+                  <span className="block truncate text-xs text-muted">
+                    {active ? "Selected" : o.description}
+                  </span>
+                </span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-onaccent"
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M4 12.5l5 5L20 6.5" />
+                    </svg>
+                  </span>
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <h3 className="mt-5 text-sm font-bold text-ink">Font size</h3>
+      <div
+        className="mt-2 grid grid-cols-2 gap-2"
+        role="radiogroup"
+        aria-label="Font size"
+      >
+        {FONT_SIZE_OPTIONS.map((o) => {
+          const active = fontOption === o.id;
+          return (
+            <button
+              key={o.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => chooseFont(o.id)}
+              className={`flex min-h-[56px] items-center justify-between gap-2 rounded-xl border px-3.5 text-left ${
+                active
+                  ? "border-accent bg-accent-soft"
+                  : "border-line bg-card active:bg-paper"
+              }`}
+            >
+              <span className="min-w-0">
+                <span className="block truncate text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink">
+                  {o.label}
+                </span>
+                {active && (
+                  <span className="block text-xs font-medium text-accent">
+                    Selected
+                  </span>
+                )}
+              </span>
+              <span
+                aria-hidden="true"
+                className="shrink-0 font-bold text-ink"
+                style={{ fontSize: `${Math.round(15 * o.scale)}px` }}
+              >
+                Aa
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </Card>
   );
 }
@@ -127,7 +299,7 @@ export default function SettingsPage() {
             </Card>
           ) : (
             <Card className="p-4">
-              <p className="text-[15px] font-semibold text-ink">
+              <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink">
                 This staff profile is no longer available.
               </p>
               <p className="mt-1 text-sm text-muted">
@@ -145,11 +317,13 @@ export default function SettingsPage() {
           )}
 
           <Card className="p-4">
-            <h2 className="mb-3 text-[15px] font-bold text-ink">
+            <h2 className="mb-3 text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">
               What you can do
             </h2>
             <PermissionsList variant="staff" warehouseName={warehouseName} />
           </Card>
+
+          <AppearanceCard />
 
           <AccountCard />
         </div>
@@ -176,7 +350,7 @@ export default function SettingsPage() {
         {/* Staff Setting */}
         <Card className="overflow-hidden">
           <div className="px-4 pt-4">
-            <h2 className="text-[15px] font-bold text-ink">Staff Setting</h2>
+            <h2 className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">Staff Setting</h2>
             <p className="mt-1 text-sm text-muted">
               Assign each staff member to one warehouse. They can do Stock In
               and Stock Out only there.
@@ -273,7 +447,7 @@ export default function SettingsPage() {
               Add Staff
             </Button>
             {!online && (
-              <p className="text-[13px] text-muted mt-2">
+              <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted mt-2">
                 Needs internet to make changes.
               </p>
             )}
@@ -282,7 +456,7 @@ export default function SettingsPage() {
 
         {/* Permissions explainer */}
         <Card className="p-4">
-          <h2 className="mb-3 text-[15px] font-bold text-ink">
+          <h2 className="mb-3 text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">
             What staff can do
           </h2>
           <PermissionsList variant="owner" />
@@ -290,7 +464,7 @@ export default function SettingsPage() {
 
         {/* Businesses */}
         <Card className="p-4">
-          <h2 className="text-[15px] font-bold text-ink">Businesses</h2>
+          <h2 className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">Businesses</h2>
           <div className="mt-3 divide-y divide-line">
             {state.businesses.map((business) => {
               const itemCount = state.items.filter(
@@ -309,10 +483,10 @@ export default function SettingsPage() {
                   className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                 >
                   <div className="min-w-0">
-                    <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-ink">
+                    <p className="flex flex-wrap items-center gap-2 text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink">
                       {business.name}
                       {isCurrent && (
-                        <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-bold text-accent">
+                        <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[length:calc(11px_*_var(--st-font-scale,1))] font-bold text-accent">
                           Current
                         </span>
                       )}
@@ -340,12 +514,14 @@ export default function SettingsPage() {
 
         {/* Data */}
         <Card className="p-4">
-          <h2 className="text-[15px] font-bold text-ink">Data</h2>
+          <h2 className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">Data</h2>
           <p className="mt-1 text-sm text-muted">
             Your data is saved securely and shared across devices. Log in
             with the same id anywhere to see the same stock and entries.
           </p>
         </Card>
+
+        <AppearanceCard />
 
         <AccountCard />
       </div>

@@ -312,7 +312,7 @@ export default function ItemFormSheet({
               ).map((cell) => (
                 <div key={cell.label} className="px-2 py-3 text-center">
                   <p
-                    className={`text-[17px] font-bold ${
+                    className={`text-[length:calc(17px_*_var(--st-font-scale,1))] font-bold ${
                       cell.label === "Available"
                         ? stockColorClass(item, cell.value)
                         : "text-ink"
@@ -320,7 +320,7 @@ export default function ItemFormSheet({
                   >
                     {formatQty(cell.value)}
                   </p>
-                  <p className="text-[11px] font-semibold text-muted mt-0.5">
+                  <p className="text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold text-muted mt-0.5">
                     {cell.label}
                   </p>
                 </div>
@@ -345,18 +345,18 @@ export default function ItemFormSheet({
                       className="flex items-center gap-3 px-4 py-3 min-h-[56px] active:bg-paper"
                     >
                       <div className="flex-1 min-w-0">
-                        <p className="text-[15px] font-semibold text-ink">
+                        <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink">
                           {ENTRY_TYPE_LABEL[entry.type]}{" "}
                           <span className="text-muted font-medium">
                             {entry.number}
                           </span>
                         </p>
-                        <p className="text-[13px] text-muted">
+                        <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
                           {formatDate(entry.date)}
                         </p>
                       </div>
                       <span
-                        className={`text-[15px] font-bold ${
+                        className={`text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold ${
                           direction === 1 ? "text-accent" : "text-danger"
                         }`}
                       >

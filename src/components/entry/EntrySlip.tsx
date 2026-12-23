@@ -22,7 +22,7 @@ export default function EntrySlip({
     <div className="bg-card border border-line rounded-card shadow-card p-5 print:border-0 print:shadow-none print:rounded-none print:p-0">
       <div className="text-center pb-4 border-b border-line">
         <p className="text-xl font-bold text-ink">{businessName}</p>
-        <p className="text-[15px] font-semibold text-muted mt-1">
+        <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-muted mt-1">
           {SLIP_TITLE[entry.type]}
         </p>
       </div>
@@ -53,7 +53,7 @@ export default function EntrySlip({
         </thead>
         <tbody>
           {lines.map((line, i) => (
-            <tr key={`${line.itemId}-${i}`} className="border-b border-line/60">
+            <tr key={`${line.itemId}-${i}`} className="border-b border-line">
               <td className="py-2.5 pr-2 text-ink">{line.name}</td>
               <td className="py-2.5 px-2 text-right text-ink tabular-nums whitespace-nowrap">
                 {formatQty(line.qty)} {line.unit}

@@ -498,8 +498,8 @@ try {
   await screenshot(page, "entry-edit");
   const picked = await editAddItem("metal bike 220", 3);
   check(
-    "10c picker qty-only, available stock shown for owner, no money",
-    picked.count === 1 && /Available stock\s*\n41 Piece/i.test(picked.sheetText) &&
+    "10c picker qty-only, no available stock/category for owner, no money",
+    picked.count === 1 && !/Available stock/i.test(picked.sheetText) &&
       noMoney(picked.sheetText),
     `inputs=${picked.count}`
   );

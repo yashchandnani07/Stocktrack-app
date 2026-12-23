@@ -49,6 +49,7 @@ const SUITES = {
   "low-stock": "test-low-stock.mjs",
   offline: "test-offline.mjs",
   "item-detail": "test-item-detail.mjs",
+  "fixes-round": "test-fixes-round.mjs",
 };
 
 const args = process.argv.slice(2);

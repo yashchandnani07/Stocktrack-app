@@ -4,11 +4,117 @@
 
 html {
   -webkit-tap-highlight-color: transparent;
+  /* Font size setting (src/lib/fontSize.ts): --st-font-scale scales the
+     root size for rem utilities; text-[Npx] utilities are written as
+     calc(Npx * var(--st-font-scale)) so they scale by the same factor.
+     Default scale 1.06 = 17px root, a modest bump over the old 16px. */
+  --st-font-scale: 1.06;
+  font-size: calc(16px * var(--st-font-scale));
+}
+
+/* Theme tokens (src/lib/theme.ts). Dark (Finora) is the default;
+   html[data-theme] is set before paint by the inline script in
+   layout.tsx, then kept per login by the store. Flat colors and
+   hairline borders only — no gradients/glow/glass in any theme. */
+:root,
+html[data-theme="dark"] {
+  --st-paper-rgb: 10 10 12;
+  --st-card-rgb: 22 22 26;
+  --st-ink-rgb: 244 244 245;
+  --st-muted-rgb: 161 161 170;
+  --st-faint-rgb: 142 142 150;
+  --st-line: rgb(var(--st-ink-rgb) / 0.09);
+  --st-accent-rgb: 74 222 128;
+  --st-accent-dark-rgb: 52 199 89;
+  --st-accent-soft: rgb(var(--st-accent-rgb) / 0.12);
+  --st-on-accent-rgb: 4 21 10;
+  --st-danger-rgb: 248 113 113;
+  --st-danger-soft: rgb(var(--st-danger-rgb) / 0.12);
+  --st-amber-rgb: 251 191 36;
+  --st-amber-soft: rgb(var(--st-amber-rgb) / 0.12);
+  --st-out-rgb: 190 58 52;
+  color-scheme: dark;
+}
+
+html[data-theme="light"] {
+  --st-paper-rgb: 250 250 249;
+  --st-card-rgb: 255 255 255;
+  --st-ink-rgb: 24 24 27;
+  --st-muted-rgb: 82 82 91;
+  --st-faint-rgb: 107 107 116;
+  --st-line: rgb(var(--st-ink-rgb) / 0.1);
+  --st-accent-rgb: 21 128 61;
+  --st-accent-dark-rgb: 22 101 52;
+  --st-accent-soft: rgb(var(--st-accent-rgb) / 0.1);
+  --st-on-accent-rgb: 255 255 255;
+  --st-danger-rgb: 185 28 28;
+  --st-danger-soft: rgb(var(--st-danger-rgb) / 0.08);
+  --st-amber-rgb: 180 83 9;
+  --st-amber-soft: rgb(var(--st-amber-rgb) / 0.1);
+  --st-out-rgb: 190 58 52;
+  color-scheme: light;
+}
+
+html[data-theme="cream"] {
+  --st-paper-rgb: 247 242 233;
+  --st-card-rgb: 255 252 245;
+  --st-ink-rgb: 41 37 36;
+  --st-muted-rgb: 87 83 78;
+  --st-faint-rgb: 111 104 98;
+  --st-line: rgb(var(--st-ink-rgb) / 0.12);
+  --st-accent-rgb: 70 110 12;
+  --st-accent-dark-rgb: 63 98 18;
+  --st-accent-soft: rgb(var(--st-accent-rgb) / 0.1);
+  --st-on-accent-rgb: 255 255 255;
+  --st-danger-rgb: 185 28 28;
+  --st-danger-soft: rgb(var(--st-danger-rgb) / 0.08);
+  --st-amber-rgb: 146 64 14;
+  --st-amber-soft: rgb(var(--st-amber-rgb) / 0.1);
+  --st-out-rgb: 179 64 42;
+  color-scheme: light;
+}
+
+html[data-theme="forest"] {
+  --st-paper-rgb: 12 21 18;
+  --st-card-rgb: 20 32 27;
+  --st-ink-rgb: 236 253 245;
+  --st-muted-rgb: 167 196 181;
+  --st-faint-rgb: 143 175 157;
+  --st-line: rgb(var(--st-ink-rgb) / 0.1);
+  --st-accent-rgb: 74 222 128;
+  --st-accent-dark-rgb: 52 199 89;
+  --st-accent-soft: rgb(var(--st-accent-rgb) / 0.12);
+  --st-on-accent-rgb: 4 21 10;
+  --st-danger-rgb: 252 165 165;
+  --st-danger-soft: rgb(var(--st-danger-rgb) / 0.12);
+  --st-amber-rgb: 252 211 77;
+  --st-amber-soft: rgb(var(--st-amber-rgb) / 0.12);
+  --st-out-rgb: 201 58 50;
+  color-scheme: dark;
+}
+
+html[data-theme="slate"] {
+  --st-paper-rgb: 16 24 38;
+  --st-card-rgb: 27 38 56;
+  --st-ink-rgb: 241 245 249;
+  --st-muted-rgb: 182 194 210;
+  --st-faint-rgb: 157 176 198;
+  --st-line: rgb(var(--st-ink-rgb) / 0.1);
+  --st-accent-rgb: 52 211 153;
+  --st-accent-dark-rgb: 43 182 115;
+  --st-accent-soft: rgb(var(--st-accent-rgb) / 0.12);
+  --st-on-accent-rgb: 2 44 34;
+  --st-danger-rgb: 252 165 165;
+  --st-danger-soft: rgb(var(--st-danger-rgb) / 0.12);
+  --st-amber-rgb: 252 211 77;
+  --st-amber-soft: rgb(var(--st-amber-rgb) / 0.12);
+  --st-out-rgb: 201 58 50;
+  color-scheme: dark;
 }
 
 body {
-  background-color: #0a0a0c;
-  color: #f4f4f5;
+  background-color: rgb(var(--st-paper-rgb));
+  color: rgb(var(--st-ink-rgb));
   font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -19,8 +125,10 @@ h1, h2 {
   letter-spacing: -0.01em;
 }
 
-input[type="date"] {
-  color-scheme: dark;
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"] {
+  color-scheme: inherit;
 }
 
 /* Hide scrollbars on chip rows while keeping scroll */
@@ -54,4 +162,32 @@ input[type="number"] {
 }
 .animate-sheet-up {
   animation: sheet-up 0.18s ease-out;
+}
+
+/* Print (entry slip) is always clean black-on-white, whatever the
+   on-screen theme. The item PDF report is generated separately and
+   never uses theme colors. */
+@media print {
+  :root,
+  html[data-theme] {
+    --st-paper-rgb: 255 255 255;
+    --st-card-rgb: 255 255 255;
+    --st-ink-rgb: 24 24 27;
+    --st-muted-rgb: 82 82 91;
+    --st-faint-rgb: 107 107 116;
+    --st-line: rgb(24 24 27 / 0.15);
+    --st-accent-rgb: 21 128 61;
+    --st-accent-dark-rgb: 22 101 52;
+    --st-accent-soft: rgb(21 128 61 / 0.1);
+    --st-on-accent-rgb: 255 255 255;
+    --st-danger-rgb: 185 28 28;
+    --st-danger-soft: rgb(185 28 28 / 0.08);
+    --st-amber-rgb: 180 83 9;
+    --st-amber-soft: rgb(180 83 9 / 0.1);
+    --st-out-rgb: 190 58 52;
+    color-scheme: light;
+  }
+  body {
+    background-color: #fff;
+  }
 }

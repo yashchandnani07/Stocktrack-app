@@ -1,29 +1,34 @@
 import type { Config } from "tailwindcss";
 
+/* Colors are CSS variables (globals.css) so the Settings theme
+   applies app-wide instantly. Token names stay the same as the
+   original Finora dark palette, which is the default theme. */
 const config: Config = {
   content: ["./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        paper: "#0A0A0C",
-        card: "#16161A",
-        ink: "#F4F4F5",
-        muted: "#A1A1AA",
-        faint: "#8E8E96",
-        line: "rgba(255,255,255,0.09)",
+        paper: "rgb(var(--st-paper-rgb) / <alpha-value>)",
+        card: "rgb(var(--st-card-rgb) / <alpha-value>)",
+        ink: "rgb(var(--st-ink-rgb) / <alpha-value>)",
+        muted: "rgb(var(--st-muted-rgb) / <alpha-value>)",
+        faint: "rgb(var(--st-faint-rgb) / <alpha-value>)",
+        line: "var(--st-line)",
         accent: {
-          DEFAULT: "#4ADE80",
-          dark: "#34C759",
-          soft: "rgba(74,222,128,0.12)",
+          DEFAULT: "rgb(var(--st-accent-rgb) / <alpha-value>)",
+          dark: "rgb(var(--st-accent-dark-rgb) / <alpha-value>)",
+          soft: "var(--st-accent-soft)",
         },
+        onaccent: "rgb(var(--st-on-accent-rgb) / <alpha-value>)",
         danger: {
-          DEFAULT: "#F87171",
-          soft: "rgba(248,113,113,0.12)",
+          DEFAULT: "rgb(var(--st-danger-rgb) / <alpha-value>)",
+          soft: "var(--st-danger-soft)",
         },
         amber: {
-          DEFAULT: "#FBBF24",
-          soft: "rgba(251,191,36,0.12)",
+          DEFAULT: "rgb(var(--st-amber-rgb) / <alpha-value>)",
+          soft: "var(--st-amber-soft)",
         },
+        out: "rgb(var(--st-out-rgb) / <alpha-value>)",
       },
       fontFamily: {
         sans: ["var(--font-inter)", "-apple-system", "BlinkMacSystemFont", "'Segoe UI'", "Roboto", "sans-serif"],
@@ -34,8 +39,8 @@ const config: Config = {
       },
       boxShadow: {
         card: "none",
-        sheet: "0 -8px 32px rgba(0,0,0,0.5)",
-        nav: "0 -1px 0 rgba(255,255,255,0.09)",
+        sheet: "0 -8px 32px rgba(0,0,0,0.35)",
+        nav: "0 -1px 0 var(--st-line)",
       },
     },
   },

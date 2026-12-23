@@ -99,19 +99,13 @@ async function goOffline(path, waitRe) {
 }
 
 async function pickerAdd(p, searchText, qty) {
-  await p.getByRole("button", { name: "Add Items", exact: true }).click();
+  // Full-page search: type in the search box, qty in the row's box.
   await p.getByPlaceholder("Search items or barcode").fill(searchText);
   const nums = p.locator('input[type="number"]:visible');
   await nums.first().waitFor({ timeout: 10000 });
   const sheetText = await body(p);
   await nums.nth(0).fill(String(qty));
-  await p.getByRole("button", { name: /^Done/ }).first().click();
-  await p.waitForFunction(
-    () =>
-      !document.querySelector('input[placeholder="Search items or barcode"]'),
-    null,
-    { timeout: 10000, polling: 100 }
-  );
+  await p.getByPlaceholder("Search items or barcode").fill("");
   return sheetText;
 }
 
@@ -122,7 +116,7 @@ async function createEntryOffline(p, type, searchText, qty) {
     waitUntil: "commit",
     timeout: 30000,
   });
-  await waitText(/Add Items/, p, 30000);
+  await waitText(/ENTRY DETAILS/, p, 30000);
   const formText = await body(p);
   const sheetText = await pickerAdd(p, searchText, qty);
   await p.getByRole("button", { name: /^Save .* Entry$/ }).click();
@@ -215,7 +209,7 @@ try {
   );
   check(
     "offline new entry: Pending number, offline note, no add-new-item",
-    /Stock out number\s*\n?Pending/.test(formText) &&
+    /ENTRY DETAILS/.test(formText) && /Pending/.test(formText) &&
       formText.includes("saved on this phone") &&
       !sheetText.includes("Add new item")
   );
@@ -363,7 +357,7 @@ try {
 
   // Staff queues offline; no inventory/money anywhere.
   await context.setOffline(true);
-  await goOffline("/entry/new?type=store_in", /Add Items/);
+  await goOffline("/entry/new?type=store_in", /ENTRY DETAILS/);
   await pickerAdd(page, "dnsh teddy", 1);
   text = await body();
   check(

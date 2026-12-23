@@ -32,15 +32,15 @@ export default function LoginScreen() {
   return (
     <div className="flex min-h-dvh flex-col px-6 py-10">
       <div className="mx-auto flex w-full max-w-sm flex-1 flex-col">
-        <p className="font-serif text-[22px] font-medium text-ink">StockTrack</p>
+        <p className="font-serif text-[length:calc(22px_*_var(--st-font-scale,1))] font-medium text-ink">StockTrack</p>
 
         <div className="mt-16">
-          <h1 className="font-serif text-[44px] leading-[48px] font-normal text-ink">
+          <h1 className="font-serif text-[length:calc(44px_*_var(--st-font-scale,1))] leading-[calc(48px_*_var(--st-font-scale,1))] font-normal text-ink">
             Your stock,
             <br />
             in one place
           </h1>
-          <p className="mt-4 text-[15px] leading-6 text-muted">
+          <p className="mt-4 text-[length:calc(15px_*_var(--st-font-scale,1))] leading-6 text-muted">
             Stock in and stock out entries for your business
           </p>
         </div>

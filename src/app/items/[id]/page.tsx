@@ -49,12 +49,12 @@ function SummaryStat({
 }) {
   return (
     <div className="min-w-0">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">
+      <p className="text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold uppercase tracking-wide text-faint">
         {label}
       </p>
-      <p className={`font-serif text-[26px] leading-8 font-normal mt-0.5 ${tone ?? "text-ink"}`}>
+      <p className={`font-serif text-[length:calc(26px_*_var(--st-font-scale,1))] leading-8 font-normal mt-0.5 ${tone ?? "text-ink"}`}>
         {formatQty(value)}
-        <span className="text-[13px] font-sans font-semibold text-muted ml-1.5">
+        <span className="text-[length:calc(13px_*_var(--st-font-scale,1))] font-sans font-semibold text-muted ml-1.5">
           {unit}
         </span>
       </p>
@@ -177,7 +177,7 @@ function ItemDetail({ id }: { id: string }) {
           <div className="px-6 pb-8 flex justify-center">
             <Link
               href="/"
-              className="min-h-[48px] px-5 rounded-full bg-white text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-zinc-200"
+              className="min-h-[48px] px-5 rounded-full bg-ink text-paper font-semibold text-[length:calc(15px_*_var(--st-font-scale,1))] inline-flex items-center justify-center active:opacity-90"
             >
               Back to Stock
             </Link>
@@ -198,7 +198,7 @@ function ItemDetail({ id }: { id: string }) {
           <div className="px-6 pb-8 flex justify-center">
             <Link
               href={backHref}
-              className="min-h-[48px] px-5 rounded-full bg-white text-black font-semibold text-[15px] inline-flex items-center justify-center active:bg-zinc-200"
+              className="min-h-[48px] px-5 rounded-full bg-ink text-paper font-semibold text-[length:calc(15px_*_var(--st-font-scale,1))] inline-flex items-center justify-center active:opacity-90"
             >
               Go back
             </Link>
@@ -256,7 +256,7 @@ function ItemDetail({ id }: { id: string }) {
               <path d="M15 5l-7 7 7 7" />
             </svg>
           </Link>
-          <h1 className="flex-1 min-w-0 text-[26px] leading-8 font-normal text-ink break-words">
+          <h1 className="flex-1 min-w-0 text-[length:calc(26px_*_var(--st-font-scale,1))] leading-8 font-normal text-ink break-words">
             {baseItem.name} stock
           </h1>
           {selectedItem && (
@@ -268,7 +268,7 @@ function ItemDetail({ id }: { id: string }) {
             </button>
           )}
         </div>
-        <p className="text-[13px] text-muted mt-1 ml-11">
+        <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted mt-1 ml-11">
           {warehouseLabel}
           {baseItem.barcode ? ` · Barcode ${baseItem.barcode}` : ""}
         </p>
@@ -316,7 +316,7 @@ function ItemDetail({ id }: { id: string }) {
 
         {/* Stock summary */}
         <Card className="p-4">
-          <h2 className="text-[16px] font-bold text-ink">Stock Summary</h2>
+          <h2 className="text-[length:calc(16px_*_var(--st-font-scale,1))] font-bold text-ink">Stock Summary</h2>
           <div className="grid grid-cols-2 gap-x-3 gap-y-4 mt-3">
             <SummaryStat label="Opening Stock" value={data.opening} unit={data.unit} />
             <SummaryStat label="Remaining Stock" value={data.remaining} unit={data.unit} />
@@ -324,7 +324,7 @@ function ItemDetail({ id }: { id: string }) {
             <SummaryStat label="Total Stock Out" value={data.totalOut} unit={data.unit} tone="text-danger" />
           </div>
           {period !== "all" && (
-            <p className="text-[12px] text-faint mt-3 pt-3 border-t border-line">
+            <p className="text-[length:calc(12px_*_var(--st-font-scale,1))] text-faint mt-3 pt-3 border-t border-line">
               Opening is the stock before {periodLabel.toLowerCase()}; totals
               and remaining are for {periodLabel.toLowerCase()}.
             </p>
@@ -334,7 +334,7 @@ function ItemDetail({ id }: { id: string }) {
         {/* Entries */}
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[18px] font-bold text-ink">
+            <h2 className="text-[length:calc(18px_*_var(--st-font-scale,1))] font-bold text-ink">
               All Entries{" "}
               <span className="text-muted font-semibold">
                 ({data.entries.length})
@@ -348,7 +348,7 @@ function ItemDetail({ id }: { id: string }) {
                   warehouseLabel,
                 })
               }
-              className="shrink-0 min-h-[44px] px-4 rounded-full bg-white text-black inline-flex items-center gap-1.5 text-sm font-bold uppercase tracking-wide active:bg-zinc-200"
+              className="shrink-0 min-h-[44px] px-4 rounded-full bg-ink text-paper inline-flex items-center gap-1.5 text-sm font-bold uppercase tracking-wide active:opacity-90"
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M12 4v11M7 11l5 5 5-5" />
@@ -383,29 +383,29 @@ function ItemDetail({ id }: { id: string }) {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-[15px] font-bold text-ink">
+                        <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">
                           {isIn ? "Store In" : "Store Out"} {e.number}
                         </p>
-                        <p className="text-[13px] text-muted mt-0.5">
+                        <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted mt-0.5">
                           {e.businessName} · {formatDateTime(e.date)}
                         </p>
-                        <p className="text-[13px] text-muted">
+                        <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
                           Added by {e.addedBy}
                         </p>
                       </div>
                       <div className="shrink-0 text-right">
                         <p
-                          className={`font-serif text-[24px] leading-7 font-normal ${
+                          className={`font-serif text-[length:calc(24px_*_var(--st-font-scale,1))] leading-7 font-normal ${
                             isIn ? "text-accent" : "text-danger"
                           }`}
                         >
                           {isIn ? "+" : "−"}
                           {formatQty(e.qty)}
-                          <span className="text-[12px] font-sans font-semibold text-muted ml-1">
+                          <span className="text-[length:calc(12px_*_var(--st-font-scale,1))] font-sans font-semibold text-muted ml-1">
                             {data.unit}
                           </span>
                         </p>
-                        <p className="text-[12px] font-semibold text-muted mt-0.5">
+                        <p className="text-[length:calc(12px_*_var(--st-font-scale,1))] font-semibold text-muted mt-0.5">
                           Available Stock{" "}
                           <span className="text-ink">
                             {formatQty(e.availableAfter)} {data.unit}
@@ -426,7 +426,7 @@ function ItemDetail({ id }: { id: string }) {
         <div className="mx-auto max-w-3xl px-4 py-3 grid grid-cols-2 gap-3">
           <Link
             href={entryHref("store_in")}
-            className="min-h-[56px] rounded-card bg-accent text-black flex items-center justify-center gap-2 text-[16px] font-bold active:bg-accent-dark"
+            className="min-h-[56px] rounded-card bg-accent text-onaccent flex items-center justify-center gap-2 text-[length:calc(16px_*_var(--st-font-scale,1))] font-bold active:bg-accent-dark"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M12 4v13M6 11l6 6 6-6" />
@@ -436,7 +436,7 @@ function ItemDetail({ id }: { id: string }) {
           </Link>
           <Link
             href={entryHref("store_out")}
-            className="min-h-[56px] rounded-card bg-[#BE3A34] text-white flex items-center justify-center gap-2 text-[16px] font-bold active:opacity-90"
+            className="min-h-[56px] rounded-card bg-out text-white flex items-center justify-center gap-2 text-[length:calc(16px_*_var(--st-font-scale,1))] font-bold active:opacity-90"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M12 20V7M6 13l6-6 6 6" />

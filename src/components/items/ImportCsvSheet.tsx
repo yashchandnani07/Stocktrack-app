@@ -124,7 +124,7 @@ export default function ImportCsvSheet({ onClose }: { onClose: () => void }) {
               onClick={() => fileInputRef.current?.click()}
               className="w-full min-h-[120px] rounded-card border-2 border-dashed border-line bg-card px-4 py-6 text-center active:bg-paper"
             >
-              <span className="block text-[15px] font-bold text-ink">
+              <span className="block text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">
                 Choose CSV file
               </span>
               <span className="block text-sm text-muted mt-1">
@@ -158,7 +158,7 @@ export default function ImportCsvSheet({ onClose }: { onClose: () => void }) {
         {step === "preview" && parsed && (
           <>
             <div>
-              <p className="text-[15px] font-bold text-ink">
+              <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">
                 Importing into {currentBusiness.name}
               </p>
               <p className="text-sm text-muted mt-0.5">
@@ -255,10 +255,10 @@ export default function ImportCsvSheet({ onClose }: { onClose: () => void }) {
                     className="mt-1 w-5 h-5 shrink-0"
                   />
                   <span>
-                    <span className="block text-[15px] font-semibold text-ink">
+                    <span className="block text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink">
                       Update existing items
                     </span>
-                    <span className="block text-[13px] text-muted">
+                    <span className="block text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
                       Category, unit, barcode and low stock threshold are
                       replaced with the file&apos;s values. Opening stock of
                       items that already have entries is kept.
@@ -275,10 +275,10 @@ export default function ImportCsvSheet({ onClose }: { onClose: () => void }) {
                     className="mt-1 w-5 h-5 shrink-0"
                   />
                   <span>
-                    <span className="block text-[15px] font-semibold text-ink">
+                    <span className="block text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink">
                       Skip existing items
                     </span>
-                    <span className="block text-[13px] text-muted">
+                    <span className="block text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
                       Only new items are added. Nothing existing changes.
                     </span>
                   </span>
@@ -315,7 +315,7 @@ export default function ImportCsvSheet({ onClose }: { onClose: () => void }) {
         {step === "done" && result && (
           <>
             <div>
-              <p className="text-[17px] font-bold text-ink">
+              <p className="text-[length:calc(17px_*_var(--st-font-scale,1))] font-bold text-ink">
                 Imported {result.created + result.updated}{" "}
                 {result.created + result.updated === 1 ? "item" : "items"}{" "}
                 into {currentBusiness.name}.

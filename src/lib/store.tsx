@@ -21,6 +21,9 @@ import type {
 } from "./types";
 import { entryDirection } from "./types";
 import { clearFilterSort } from "./itemFilter";
+import { clearAllEntryDrafts } from "./entryDraft";
+import { applyFontSizeForUser } from "./fontSize";
+import { applyThemeForUser } from "./theme";
 import type { ImportRow, ImportSummary } from "./csv";
 import {
   enqueueEntry,
@@ -695,6 +698,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Appearance: apply this login's saved font size + theme whenever
+  // the session identity changes (login, user switch, snapshot
+  // paint). Stored per-user values survive logout; on the login
+  // screen the last applied appearance stays (no flash), and the
+  // next login's own preference applies as soon as they sign in.
+  const sessionAuthId = state.session.authId;
+  useEffect(() => {
+    applyFontSizeForUser(sessionAuthId);
+    applyThemeForUser(sessionAuthId);
+  }, [sessionAuthId]);
+
   const commitState = useCallback((next: AppState) => {
     stateRef.current = next;
     setState(next);
@@ -714,6 +728,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // sessionStorage survives logout in the same tab: the next user
     // must not inherit this user's Filter & Sort choice.
     clearFilterSort();
+    // Entry drafts are keyed per user, but clear them on logout/401
+    // anyway so nothing typed leaks to the next login on this phone.
+    // (Font size is the exception: it is kept per user on purpose.)
+    clearAllEntryDrafts();
     // Queued entries stay in IndexedDB under their owner's login; they
     // are only hidden from this (now logged-out) session.
     setOutbox([]);
@@ -731,8 +749,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         body?.user &&
         userRef.current &&
         (body.user as AuthUser).id !== userRef.current.id
-      )
+      ) {
         clearFilterSort();
+        clearAllEntryDrafts();
+      }
       if (body?.user) userRef.current = body.user as AuthUser;
       const next = normalizeBootstrap(body, userRef.current);
       // Keep the owner's GD/Glow selection across refetches; staff are
@@ -1086,6 +1106,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         // Fresh login in this tab: never inherit a previous user's
         // persisted Filter & Sort (sessionStorage survives logout).
         clearFilterSort();
+        // Logging in as someone else without logging out first: their
+        // entry drafts go too (logout already cleared its own).
+        if (
+          userRef.current &&
+          res.body?.user &&
+          (res.body.user as AuthUser).id !== userRef.current.id
+        )
+          clearAllEntryDrafts();
         // Login returns user + bootstrap in one response: paint now,
         // no /me or bootstrap round trip. Fall back to a refetch only
         // if the payload is missing.

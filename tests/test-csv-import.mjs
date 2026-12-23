@@ -34,8 +34,17 @@ async function bootItems() {
   const boot = await apiFetch(page, "/api/bootstrap");
   return boot.body;
 }
+// Tap (not click): mobile-emulation visual-viewport offset breaks
+// Playwright's click hit-test inside sheet scrollers at larger font
+// sizes; a centre tap is what a phone user does anyway.
+async function tap(loc) {
+  await loc.scrollIntoViewIfNeeded();
+  const box = await loc.boundingBox();
+  if (box) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  else await loc.click();
+}
 async function openImport() {
-  await page.getByRole("button", { name: "Import CSV", exact: true }).click();
+  await tap(page.getByRole("button", { name: "Import CSV", exact: true }));
   await page.getByRole("heading", { name: "Import CSV", exact: true }).waitFor();
   await sleep(300);
 }
@@ -53,12 +62,12 @@ async function chooseFile(name, content) {
   );
 }
 async function clickImportButton(label) {
-  await page.getByRole("button", { name: label, exact: true }).click();
+  await tap(page.getByRole("button", { name: label, exact: true }));
   await waitText("View items", 30000);
   await sleep(300);
 }
 async function closeDone() {
-  await page.getByRole("button", { name: "View items", exact: true }).click();
+  await tap(page.getByRole("button", { name: "View items", exact: true }));
   await sleep(500);
 }
 async function section(title, fn) {
@@ -99,7 +108,7 @@ try {
     await screenshot(page, "csv-choose");
     const [download] = await Promise.all([
       page.waitForEvent("download", { timeout: 10000 }),
-      page.getByRole("link", { name: "Download sample CSV" }).click(),
+      tap(page.getByRole("link", { name: "Download sample CSV" })),
     ]);
     check("1 sample downloads as sample-items.csv",
       download.suggestedFilename() === "sample-items.csv", download.suggestedFilename());
@@ -235,7 +244,7 @@ try {
     await chooseFile("skip.csv",
       `${HEADER}\nImport Item 02,Metal,Crate,222,IMP02,3\nSkipTest New Item,Metal,Piece,8,SK1,\n`);
     await waitText("2 items ready");
-    await page.getByRole("radio", { name: /Skip existing items/ }).click();
+    await tap(page.getByRole("radio", { name: /Skip existing items/ }));
     await clickImportButton("Import 2 items");
     check("6 1 new 0 updated 1 skipped",
       (await bodyText()).includes("1 new · 0 updated · 1 row skipped"));
@@ -291,7 +300,7 @@ try {
     check("8 over-2000-rows clear error", await waitText("more than 2,000 rows"));
     await chooseFile("noname.csv", "category,opening_stock\nMetal,5\n");
     check("8 no name column error", await waitText("no name column"));
-    await page.getByRole("button", { name: "Close", exact: true }).last().click();
+    await tap(page.getByRole("button", { name: "Close", exact: true }).last());
     await sleep(400);
     let r = await apiFetch(page, "/api/items/import", {
       method: "POST",
@@ -319,7 +328,7 @@ try {
   });
 
   await section("9 glow isolation", async () => {
-    await page.getByRole("button", { name: "Glow", exact: true }).first().click();
+    await tap(page.getByRole("button", { name: "Glow", exact: true }).first());
     await sleep(600);
     await openImport();
     check("9 preview targets Glow", (await bodyText()).includes("Importing into Glow"));
@@ -334,7 +343,7 @@ try {
     check("9 item in Glow only",
       glowItem?.businessId === "biz-glow" &&
       !boot.items.some((i) => i.name === "Glow Only Item" && i.businessId === "biz-gd"));
-    await page.getByRole("button", { name: "GD", exact: true }).first().click();
+    await tap(page.getByRole("button", { name: "GD", exact: true }).first());
     await sleep(600);
   });
 

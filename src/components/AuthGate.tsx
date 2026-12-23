@@ -15,7 +15,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   if (!hydrated) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center px-4">
-        <p className="text-[15px] font-semibold text-ink">StockTrack</p>
+        <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-semibold text-ink">StockTrack</p>
         <p className="mt-1 text-sm text-muted">Loading…</p>
       </div>
     );

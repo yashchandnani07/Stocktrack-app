@@ -23,19 +23,19 @@ export default function EntryCard({
       <Link href={`/entry/${entry.id}`} className="block p-4 active:bg-paper">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[15px] font-bold text-ink">
+            <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">
               {ENTRY_TYPE_LABEL[entry.type]} · {entry.number}
             </p>
-            <p className="text-[13px] text-muted mt-0.5">
+            <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted mt-0.5">
               {businessName} · {formatDateTime(entry.date)}
             </p>
-            <p className="text-[13px] text-muted">
+            <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
               Added by {entry.addedBy}
               {partyName ? ` · ${partyName}` : ""}
             </p>
           </div>
           <span
-            className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold ${TYPE_BADGE_CLASS[entry.type]}`}
+            className={`shrink-0 px-2.5 py-1 rounded-full text-[length:calc(11px_*_var(--st-font-scale,1))] font-bold ${TYPE_BADGE_CLASS[entry.type]}`}
           >
             {ENTRY_TYPE_LABEL[entry.type]}
           </span>
@@ -56,8 +56,8 @@ export default function EntryCard({
         </div>
 
         <div className="mt-3 pt-2.5 border-t border-line flex items-baseline justify-between">
-          <span className="text-[13px] font-semibold text-muted">Total qty</span>
-          <span className="text-[15px] font-bold text-ink tabular-nums">
+          <span className="text-[length:calc(13px_*_var(--st-font-scale,1))] font-semibold text-muted">Total qty</span>
+          <span className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink tabular-nums">
             {formatQty(entryQtyTotal(entry))}
           </span>
         </div>
