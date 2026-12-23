@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, use, useState } from "react";
+import { Suspense, use, useEffect, useState } from "react";
 import EditEntryForm, {
   type EntryPatch,
 } from "@/components/entry/EditEntryForm";
+import CheckDetail from "@/components/entry/CheckDetail";
+import { CheckStatusIcon } from "@/components/entry/CheckBadge";
 import EntrySlip from "@/components/entry/EntrySlip";
 import {
   SLIP_TITLE,
@@ -21,7 +23,7 @@ import {
 } from "@/components/ui";
 import { formatDateTime, formatQty } from "@/lib/format";
 import { entryQtyTotal, useStore } from "@/lib/store";
-import { ENTRY_TYPE_LABEL } from "@/lib/types";
+import { ENTRY_TYPE_LABEL, type EntryCheckDetail } from "@/lib/types";
 
 function BackLink() {
   return (
@@ -58,6 +60,65 @@ function EntryDetail({ id }: { id: string }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(false);
+  // Transfer-check detail (Stock Out only), fetched fresh so the
+  // badge/history never show a stale check after someone re-checks.
+  const [checkLatest, setCheckLatest] = useState<EntryCheckDetail | null>(null);
+  const [checkHistory, setCheckHistory] = useState<EntryCheckDetail[]>([]);
+  const [entryChangedSinceCheck, setEntryChangedSinceCheck] = useState(false);
+  const [checkRefresh, setCheckRefresh] = useState(0);
+  // Fresh check detail load state, so the check section shows a
+  // skeleton instead of a badge-only half state while it loads.
+  const [checkLoadState, setCheckLoadState] = useState<
+    "loading" | "loaded" | "failed"
+  >("loading");
+  const foundType = state.entries.find((e) => e.id === id)?.type;
+  const wantCheckSection = searchParams.get("check") === "1";
+  useEffect(() => {
+    if (!wantCheckSection || !hydrated) return;
+    const timer = setTimeout(() => {
+      document
+        .getElementById("goods-check")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [wantCheckSection, hydrated, checkLatest]);
+  useEffect(() => {
+    if (!hydrated || foundType !== "store_out") return;
+    let cancelled = false;
+    fetch(`/api/entries/${id}/check`, {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.json().catch(() => null);
+      })
+      .then((body) => {
+        if (cancelled) return;
+        if (!body) {
+          setCheckLoadState((prev) => (prev === "loaded" ? prev : "failed"));
+          return;
+        }
+        setCheckLoadState("loaded");
+        setCheckLatest(body.latest ?? null);
+        setCheckHistory(Array.isArray(body.history) ? body.history : []);
+        setEntryChangedSinceCheck(body.entryChangedSinceCheck === true);
+        if (body.latest) {
+          const { lines: _lines, id: _checkId, entryId: _entryId, ...summary } =
+            body.latest;
+          actions.applyEntryCheck(id, summary);
+        }
+      })
+      .catch(() => {
+        /* offline: the store summary still paints the badge */
+        if (!cancelled)
+          setCheckLoadState((prev) => (prev === "loaded" ? prev : "failed"));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, hydrated, foundType, checkRefresh]);
 
   if (!hydrated) {
     return <div className="px-4 pt-10 text-muted">Loading…</div>;
@@ -66,15 +127,16 @@ function EntryDetail({ id }: { id: string }) {
   const isOwner = permissions.isOwner;
   const found = state.entries.find((e) => e.id === id);
   // Owner: entry must belong to the current business.
-  // Staff: only their own entries in their assigned warehouse — anything
-  // else looks exactly like a missing entry.
+  // Staff: their own entries, plus anyone's Stock Out in their
+  // assigned warehouse (transfer checker) — anything else looks
+  // exactly like a missing entry.
   const entry =
     found &&
     (isOwner
       ? found.businessId === state.currentBusinessId
       : currentStaff !== null &&
-        found.addedBy === currentStaff.name &&
-        found.businessId === permissions.assignedBusinessId)
+        found.businessId === permissions.assignedBusinessId &&
+        (found.addedBy === currentStaff.name || found.type === "store_out"))
       ? found
       : null;
 
@@ -115,6 +177,7 @@ function EntryDetail({ id }: { id: string }) {
     const result = await actions.updateEntry(entry.id, patch);
     if (!result.ok) return result.error;
     setEditing(false);
+    setCheckRefresh((n) => n + 1);
     setError("");
     return null;
   }
@@ -191,6 +254,30 @@ function EntryDetail({ id }: { id: string }) {
           <p className="text-sm text-muted mt-0.5">
             {businessName} · {formatDateTime(entry.date)}
           </p>
+          {entry.type === "store_out" && (
+            <p className="text-sm text-muted mt-0.5">
+              Stock out by {entry.addedBy}
+              {entry.check ? (
+                <>
+                  {" · "}
+                  <span
+                    className={`inline-flex items-center gap-1 font-semibold ${
+                      entry.check.status === "matched"
+                        ? "text-accent"
+                        : "text-danger"
+                    }`}
+                  >
+                    Checked by {entry.check.checkedBy}
+                    <CheckStatusIcon
+                      matched={entry.check.status === "matched"}
+                    />
+                  </span>
+                </>
+              ) : (
+                " · Not checked"
+              )}
+            </p>
+          )}
         </div>
         <span
           className={`shrink-0 px-2.5 py-1 rounded-full text-[length:calc(11px_*_var(--st-font-scale,1))] font-bold mt-1 ${TYPE_BADGE_CLASS[entry.type]}`}
@@ -236,9 +323,28 @@ function EntryDetail({ id }: { id: string }) {
                 </div>
               )}
               <div className="flex justify-between gap-3">
-                <dt className="text-muted">Added by</dt>
+                <dt className="text-muted">
+                  {entry.type === "store_out" ? "Stock out by" : "Added by"}
+                </dt>
                 <dd className="font-medium text-ink">{entry.addedBy}</dd>
               </div>
+              {entry.type === "store_out" && entry.check && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">Checked by</dt>
+                  <dd
+                    className={`inline-flex items-center gap-1 font-semibold ${
+                      entry.check.status === "matched"
+                        ? "text-accent"
+                        : "text-danger"
+                    }`}
+                  >
+                    {entry.check.checkedBy}
+                    <CheckStatusIcon
+                      matched={entry.check.status === "matched"}
+                    />
+                  </dd>
+                </div>
+              )}
             </dl>
 
             <table className="w-full text-sm mt-4">
@@ -278,6 +384,20 @@ function EntryDetail({ id }: { id: string }) {
               </p>
             )}
           </Card>
+
+          {entry.type === "store_out" && (
+            <CheckDetail
+              entryId={entry.id}
+              entryNumber={entry.number}
+              summary={entry.check}
+              latest={checkLatest}
+              history={checkHistory}
+              entryChangedSinceCheck={entryChangedSinceCheck}
+              canCheck={permissions.canCheckEntries}
+              loading={checkLoadState === "loading"}
+              loadFailed={checkLoadState === "failed"}
+            />
+          )}
 
           <div className="mt-4 space-y-3">
             <Button

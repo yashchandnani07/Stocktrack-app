@@ -384,9 +384,9 @@ try {
   await waitForNumbers(["OUT3296"]);
   await page.locator('a[href="/entry/entry-out3296"]').first().click();
   await page.waitForURL(/\/entry\/entry-out3296$/, { timeout: 10000 });
-  t = await waitForText(/Added by/);
+  t = await waitForText(/Stock out by/);
   check("5a detail URL", page.url().includes("/entry/entry-out3296"), page.url());
-  check("5b detail added by prashant", /Added by\s*\nprashant/.test(t));
+  check("5b detail stock out by prashant", /Stock out by\s*\nprashant/.test(t));
   check(
     "5c detail item line qty 1, Total qty 1, quantity-only",
     t.includes("tmetal car 350") && /1 Piece/.test(t) &&
@@ -653,7 +653,7 @@ try {
   check("15c throwaway appears in list", sameSet(nums, [throwaway.number]), nums.join(","));
   await page.locator(`a[href="/entry/${throwaway.id}"]`).first().click();
   await page.waitForURL(new RegExp(`/entry/${throwaway.id}$`), { timeout: 10000 });
-  t = await waitForText(/Added by/);
+  t = await waitForText(/Stock out by/);
   check("15d throwaway detail opened", t.includes(throwaway.number), page.url());
   await page.getByRole("button", { name: "Delete entry", exact: true }).click();
   await wait(500);
@@ -679,11 +679,14 @@ try {
   await loginAs(staffPage, "staff");
   const staffState = await bootstrap(staffPage);
   check(
-    "16a staff bootstrap entries = own 4 only, qty-only lines, no money fields",
+    "16a staff bootstrap = own entries + others' Stock Out (checker), no others' Stock In, qty-only lines, no money",
     sameSet(
       staffState.entries.map((e) => e.number),
-      ["IN18", "OUT3294", "OUT3295", "OUT3296"]
+      ["IN18", "OUT3294", "OUT3295", "OUT3296", "S41", "S42"]
     ) &&
+      staffState.entries.every(
+        (e) => e.addedBy === "prashant" || e.type === "store_out"
+      ) &&
       staffState.entries.every((e) => lineKeysOk(e)) &&
       moneyKeys(staffState).length === 0,
     staffState.entries.map((e) => e.number).join(",")
@@ -698,8 +701,8 @@ try {
   let st = await body(staffPage);
   const staffNums = await listedNumbers(staffPage);
   check(
-    "16b staff list = own entries only (OUT3294/3295/3296, IN18)",
-    sameSet(staffNums, ["IN18", "OUT3294", "OUT3295", "OUT3296"]),
+    "16b staff list = own + others' Stock Out (S41/S42 to check), no others' Stock In",
+    sameSet(staffNums, ["IN18", "OUT3294", "OUT3295", "OUT3296", "S41", "S42"]),
     staffNums.join(",")
   );
   check("16c staff list quantity-only (no money terms)", noMoney(st));

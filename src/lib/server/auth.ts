@@ -177,6 +177,7 @@ export function permissionsFor(user: AuthUser) {
       canManageCatalog: true,
       allowedEntryTypes: ["store_in", "store_out"],
       assignedBusinessId: null as string | null,
+      canCheckEntries: true,
     };
   }
   return {
@@ -190,5 +191,8 @@ export function permissionsFor(user: AuthUser) {
     allowedEntryTypes:
       user.staffRole === "operator" ? ["store_in", "store_out"] : [],
     assignedBusinessId: user.assignedBusinessId,
+    // Transfer checker: any logged-in user may verify any Stock Out
+    // entry (the receiver can be anyone on the app).
+    canCheckEntries: true,
   };
 }

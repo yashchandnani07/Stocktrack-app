@@ -460,9 +460,9 @@ try {
         i.lowStockThreshold === undefined) &&
       moneyKeys(boot).length === 0,
     `businesses=${boot.businesses.map((b) => b.id).join(",")} itemKeys=${JSON.stringify(Object.keys(boot.items[0] ?? {}).sort())}`);
-  check("staff bootstrap: counters only store_in/store_out, entries own only",
+  check("staff bootstrap: counters only store_in/store_out, entries own + others' Stock Out only",
     Object.keys(boot.counters).every((k) => /^biz-gd:(store_in|store_out)$/.test(k)) &&
-      boot.entries.every((e) => e.addedBy === "prashant" && lineKeysOk(e)),
+      boot.entries.every((e) => (e.addedBy === "prashant" || e.type === "store_out") && lineKeysOk(e)),
     `counters=${Object.keys(boot.counters).join(",")} entries=${boot.entries.map((e) => e.number).join(",")}`);
 
   await gotoForm("/entry/new?type=sale", /Stock coming into the store/);

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import BusinessSwitcher from "@/components/BusinessSwitcher";
+import CheckBadge, { CheckAction, CheckStatusIcon } from "@/components/entry/CheckBadge";
 import EntryCard from "@/components/entry/EntryCard";
 import PendingEntries from "@/components/entry/PendingEntries";
 import type { ResolvedLine } from "@/components/entry/shared";
@@ -16,7 +17,11 @@ import {
 } from "@/components/ui";
 import { formatDate, formatQty, monthName } from "@/lib/format";
 import { summaryForRange, useStore } from "@/lib/store";
-import { ENTRY_TYPE_LABEL, type EntryType } from "@/lib/types";
+import {
+  ENTRY_TYPE_LABEL,
+  type EntryCheckSummary,
+  type EntryType,
+} from "@/lib/types";
 
 type RangePreset = "7d" | "30d" | "month" | "all";
 type Tab = "all" | EntryType;
@@ -73,7 +78,48 @@ export default function EntryPage() {
   const [preset, setPreset] = useState<RangePreset>("7d");
   const [tab, setTab] = useState<Tab>("all");
   const [search, setSearch] = useState("");
+  const [onlyNotChecked, setOnlyNotChecked] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Stock Out entries this login can check but which are not in its
+  // bootstrap payload (another warehouse / no warehouse assigned):
+  // any logged-in user may check any Stock Out entry.
+  const [toCheck, setToCheck] = useState<
+    {
+      id: string;
+      businessName: string;
+      number: string;
+      date: string;
+      partyName: string | null;
+      addedBy: string;
+      lines: { itemId: string; name: string; unit: string; qty: number }[];
+      check: EntryCheckSummary | null;
+    }[]
+  >([]);
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+    fetch("/api/transfer-checks", {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then(async (res) => (res.ok ? res.json().catch(() => null) : null))
+      .then((body) => {
+        if (cancelled || !body?.entries) return;
+        const known = new Set(state.entries.map((e) => e.id));
+        setToCheck(
+          body.entries.filter(
+            (e: { id: string }) => !known.has(e.id)
+          )
+        );
+      })
+      .catch(() => {
+        /* offline: main list still carries its own Check buttons */
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, state.entries.length]);
 
   const isOwner = permissions.isOwner;
   const businessId = isOwner
@@ -101,20 +147,41 @@ export default function EntryPage() {
     return summaryForRange(state, state.currentBusinessId, from, to);
   }, [state]);
 
+  // Everything this login may see in this warehouse (all dates):
+  // the Not checked count comes from here, so pending checks are
+  // findable even when they fall outside the selected date range.
+  const visibleEntries = useMemo(() => {
+    if (!businessId) return [];
+    return state.entries
+      .filter((e) => e.businessId === businessId)
+      // Staff: their own entries plus anyone's Stock Out in their
+      // warehouse, so the receiver can check a transfer someone else
+      // sent. Other people's Stock In stays hidden.
+      .filter(
+        (e) =>
+          isOwner ||
+          (currentStaff &&
+            (e.addedBy === currentStaff.name || e.type === "store_out"))
+      );
+  }, [state.entries, businessId, isOwner, currentStaff]);
+
+  const notCheckedCount =
+    visibleEntries.filter((e) => e.type === "store_out" && !e.check)
+      .length + toCheck.filter((e) => !e.check).length;
+
   const entries = useMemo(() => {
     if (!businessId) return [];
     const q = search.trim().toLowerCase();
-    return state.entries
-      .filter((e) => e.businessId === businessId)
-      .filter(
-        (e) => isOwner || (currentStaff && e.addedBy === currentStaff.name)
-      )
+    return visibleEntries
       .filter((e) => {
         if (!range) return true;
         const d = new Date(e.date);
         return d >= range.from && d <= range.to;
       })
       .filter((e) => tab === "all" || e.type === tab)
+      .filter(
+        (e) => !onlyNotChecked || (e.type === "store_out" && !e.check)
+      )
       .filter((e) => {
         if (!q) return true;
         const party = state.parties.find((p) => p.id === e.partyId);
@@ -132,7 +199,7 @@ export default function EntryPage() {
         return haystack.includes(q);
       })
       .sort((a, b) => +new Date(b.date) - +new Date(a.date));
-  }, [state, businessId, isOwner, currentStaff, range, tab, search]);
+  }, [state, visibleEntries, businessId, range, tab, search, onlyNotChecked]);
 
   function resolveLines(entryId: string): ResolvedLine[] {
     const entry = state.entries.find((e) => e.id === entryId);
@@ -202,15 +269,33 @@ export default function EntryPage() {
         {entries.length === 1 ? "entry" : "entries"}
       </p>
 
-      <div className="flex gap-2 px-4 mt-3 overflow-x-auto no-scrollbar">
+      <div className="flex flex-wrap gap-2 px-4 mt-3">
         {tabs.map((t) => (
           <Chip
             key={t.value}
             label={t.label}
-            active={tab === t.value}
-            onClick={() => setTab(t.value)}
+            active={tab === t.value && !onlyNotChecked}
+            onClick={() => {
+              setTab(t.value);
+              setOnlyNotChecked(false);
+            }}
           />
         ))}
+        <Chip
+          label={`Not checked · ${notCheckedCount}`}
+          active={onlyNotChecked}
+          onClick={() => {
+            if (onlyNotChecked) {
+              setOnlyNotChecked(false);
+            } else {
+              // Pending checks, all dates: no scrolling through
+              // checked entries or widening the date range by hand.
+              setOnlyNotChecked(true);
+              setTab("store_out");
+              setPreset("all");
+            }
+          }}
+        />
       </div>
 
       <div className="px-4 mt-3">
@@ -221,6 +306,100 @@ export default function EntryPage() {
         />
       </div>
 
+      {(onlyNotChecked
+        ? toCheck.filter((e) => !e.check)
+        : toCheck
+      ).length > 0 && (
+        <section className="px-4 mt-5">
+          <h2 className="text-[length:calc(16px_*_var(--st-font-scale,1))] font-bold text-ink mb-2">
+            Stock Out to check
+          </h2>
+          <div className="space-y-3">
+            {(onlyNotChecked
+              ? toCheck.filter((e) => !e.check)
+              : toCheck
+            ).map((entry) => (
+              <Card key={entry.id} className="p-4">
+                <p className="text-[length:calc(15px_*_var(--st-font-scale,1))] font-bold text-ink">
+                  Stock Out · {entry.number}
+                </p>
+                <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted mt-0.5">
+                  {entry.businessName} · {formatDate(entry.date)}
+                  {entry.partyName ? ` · ${entry.partyName}` : ""}
+                </p>
+                <p className="text-[length:calc(13px_*_var(--st-font-scale,1))] text-muted">
+                  Stock out by {entry.addedBy}
+                  {entry.check ? (
+                    <>
+                      {" · "}
+                      <span
+                        className={`inline-flex items-center gap-1 font-semibold ${
+                          entry.check.status === "matched"
+                            ? "text-accent"
+                            : "text-danger"
+                        }`}
+                      >
+                        Checked by {entry.check.checkedBy}
+                        <CheckStatusIcon
+                          matched={entry.check.status === "matched"}
+                        />
+                      </span>
+                    </>
+                  ) : null}
+                </p>
+                <div className="mt-2 space-y-1">
+                  {entry.lines.map((line) => (
+                    <div
+                      key={line.itemId}
+                      className="flex items-baseline justify-between gap-3 text-sm"
+                    >
+                      <span className="min-w-0 truncate text-ink">
+                        {line.name}
+                      </span>
+                      <span className="shrink-0 text-muted tabular-nums">
+                        {formatQty(line.qty)} {line.unit}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                  {entry.check ? (
+                    <span className="text-[length:calc(12px_*_var(--st-font-scale,1))] font-medium text-danger">
+                      {entry.check.status === "mismatch"
+                        ? entry.check.differences
+                            .map(
+                              (d) =>
+                                `${d.name} ${
+                                  d.sentQty > 0 && d.receivedQty === 0
+                                    ? "not received"
+                                    : d.diff < 0
+                                      ? `short by ${-d.diff}`
+                                      : `extra ${d.diff}`
+                                }`
+                            )
+                            .join(" · ")
+                        : ""}
+                    </span>
+                  ) : (
+                    <CheckBadge check={entry.check} />
+                  )}
+                  <CheckAction
+                    entryId={entry.id}
+                    entryNumber={entry.number}
+                    check={entry.check}
+                    href={
+                      entry.check
+                        ? `/entry/${entry.id}/check`
+                        : undefined
+                    }
+                  />
+                </div>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div className="px-4 mt-4 space-y-3">
         <PendingEntries businessId={businessId} />
         {!isOwner && !businessId ? (
@@ -230,16 +409,24 @@ export default function EntryPage() {
               message="Ask the owner to assign you a warehouse in Settings."
             />
           </Card>
-        ) : entries.length === 0 && outbox.length === 0 ? (
+        ) : entries.length === 0 &&
+          outbox.length === 0 &&
+          (!onlyNotChecked || toCheck.every((e) => e.check)) ? (
           <Card>
             <EmptyState
               title={
-                search.trim() ? "No entries match your search" : "No entries here"
+                onlyNotChecked
+                  ? "All Stock Out entries are checked"
+                  : search.trim()
+                    ? "No entries match your search"
+                    : "No entries here"
               }
               message={
-                search.trim()
-                  ? "Try a different number, party or item name."
-                  : "Entries for this period will appear here."
+                onlyNotChecked
+                  ? "Nothing is waiting to be checked."
+                  : search.trim()
+                    ? "Try a different number, party or item name."
+                    : "Entries for this period will appear here."
               }
             />
           </Card>

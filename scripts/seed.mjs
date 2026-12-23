@@ -167,7 +167,7 @@ try {
   await client.query("begin");
   if (reset) {
     await client.query(
-      "truncate login_attempts, sessions, entry_lines, entries, entry_counters, users, staff, parties, items, categories, businesses cascade"
+      "truncate login_attempts, sessions, entry_check_lines, entry_checks, entry_lines, entries, entry_counters, users, staff, parties, items, categories, businesses cascade"
     );
   }
   for (const b of businesses) {
@@ -244,7 +244,7 @@ try {
   await client.query("commit");
 
   const counts = {};
-  for (const t of ["businesses", "categories", "items", "parties", "staff", "users", "entries", "entry_lines", "entry_counters", "sessions"]) {
+  for (const t of ["businesses", "categories", "items", "parties", "staff", "users", "entries", "entry_lines", "entry_checks", "entry_check_lines", "entry_counters", "sessions"]) {
     const { rows } = await client.query(`select count(*)::int as n from ${t}`);
     counts[t] = rows[0].n;
   }
