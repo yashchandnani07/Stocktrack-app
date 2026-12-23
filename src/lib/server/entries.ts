@@ -118,7 +118,10 @@ export function requireLineItems(
 
 export interface CreateValidation extends ValidatedItems {
   businessOk: boolean;
+  /** Warehouse name snapshot for the activity log (null if no business). */
+  businessName: string | null;
   partyOk: boolean;
+  partyName: string | null;
   /** Current counter value (next auto number before skip-ahead), or null. */
   counterNext: number | null;
   /** First free auto number at/after the counter (skip-ahead resolved). */
@@ -150,9 +153,11 @@ export async function validateEntryCreate(
   const { rows } = await client.query(
     `select
        exists(select 1 from businesses where id = $1) as business_ok,
+       (select name from businesses where id = $1) as business_name,
        ($2::text is null or exists(
           select 1 from parties where id = $2 and business_id = $1
         )) as party_ok,
+       (select name from parties where id = $2 and business_id = $1) as party_name,
        (select next_number from entry_counters
          where business_id = $1 and type = $3) as counter_next,
        (select min(g.n)
@@ -191,7 +196,9 @@ export async function validateEntryCreate(
   const row = rows[0] as Record<string, unknown>;
   return {
     businessOk: row.business_ok === true,
+    businessName: (row.business_name as string | null) ?? null,
     partyOk: row.party_ok === true,
+    partyName: (row.party_name as string | null) ?? null,
     counterNext:
       row.counter_next === null || row.counter_next === undefined
         ? null
@@ -209,6 +216,7 @@ export async function validateEntryCreate(
 
 export interface EditValidation extends ValidatedItems {
   partyOk: boolean;
+  partyName: string | null;
   /** Another entry already uses (business, type, number). */
   dup: boolean;
 }
@@ -234,6 +242,7 @@ export async function validateEntryEdit(
        ($2::text is null or exists(
           select 1 from parties where id = $2 and business_id = $1
         )) as party_ok,
+       (select name from parties where id = $2 and business_id = $1) as party_name,
        exists(
          select 1 from entries
           where business_id = $1 and type = $3 and number = $4 and id <> $5
@@ -244,6 +253,7 @@ export async function validateEntryEdit(
   const row = rows[0] as Record<string, unknown>;
   return {
     partyOk: row.party_ok === true,
+    partyName: (row.party_name as string | null) ?? null,
     dup: row.dup === true,
     ...itemsFromJson(row.items),
   };

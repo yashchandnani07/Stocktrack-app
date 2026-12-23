@@ -4,6 +4,7 @@ import { requireOwner } from "@/lib/server/auth";
 import { parseLowStockThreshold, validateCategory } from "@/lib/server/catalog";
 import { fail, handle, iso, num, readBody } from "@/lib/server/http";
 import { availableStockMap } from "@/lib/server/entries";
+import { actorName, fmtQty, logActivity } from "@/lib/server/activity";
 
 export const runtime = "nodejs";
 
@@ -35,7 +36,7 @@ function serialize(i: ItemDbRow) {
 }
 
 export const PATCH = handle(async (req, { params }) => {
-  await requireOwner(req);
+  const user = await requireOwner(req);
   const { id } = await params;
   const body = await readBody(req);
 
@@ -84,6 +85,39 @@ export const PATCH = handle(async (req, { params }) => {
 
   await validateCategory(categoryId as string | null, existing.business_id);
 
+  // What-changed summary for the activity log.
+  const changes: string[] = [];
+  if (existing.name !== name)
+    changes.push(`Name: "${existing.name}" → "${name}"`);
+  if (existing.category_id !== categoryId) {
+    const catNames = await query<{ id: string; name: string }>(
+      "select id, name from categories where id = any($1::text[])",
+      [[existing.category_id, categoryId].filter(Boolean)]
+    );
+    const catName = (cid: string | null) =>
+      cid ? catNames.find((c) => c.id === cid)?.name ?? "a category" : "no category";
+    changes.push(
+      `Category: ${catName(existing.category_id)} → ${catName(categoryId as string | null)}`
+    );
+  }
+  if (existing.barcode !== barcode) changes.push("Barcode changed");
+  if (existing.unit !== unit)
+    changes.push(`Unit: ${existing.unit} → ${unit}`);
+  if (num(existing.opening_stock) !== openingStock)
+    changes.push(
+      `Opening stock: ${fmtQty(num(existing.opening_stock))} → ${fmtQty(openingStock)}`
+    );
+  const oldThreshold =
+    existing.low_stock_threshold === null
+      ? null
+      : num(existing.low_stock_threshold);
+  if (oldThreshold !== lowStockThreshold)
+    changes.push(
+      `Low-stock alert: ${oldThreshold === null ? "off" : fmtQty(oldThreshold)} → ${
+        lowStockThreshold === null ? "off" : fmtQty(lowStockThreshold)
+      }`
+    );
+
   let updated: ItemDbRow;
   try {
     updated = await withTransaction(async (client) => {
@@ -107,6 +141,23 @@ export const PATCH = handle(async (req, { params }) => {
         where id=$7 returning *`,
       [name, categoryId, barcode, unit, openingStock, lowStockThreshold, id]
     );
+    // Deleted concurrently after the read above: no edit happened, so
+    // no activity row either (fail rolls the transaction back).
+    if (!updatedRows.length) fail(404, "Item not found.");
+    // Same transaction: if this log insert fails, the edit rolls back.
+    await logActivity(client, user, {
+      action: "item.edit",
+      entityType: "item",
+      entityId: id,
+      entityLabel: name,
+      businessId: existing.business_id,
+      summary: `${actorName(user)} edited item "${existing.name}"`,
+      detail: changes.length ? changes.join(" · ") : "Saved with no changes",
+      metadata: {
+        before: { name: existing.name, unit: existing.unit, openingStock: num(existing.opening_stock) },
+        after: { name, unit, openingStock },
+      },
+    });
     return updatedRows[0] as ItemDbRow;
     });
   } catch (err) {
@@ -122,7 +173,7 @@ export const PATCH = handle(async (req, { params }) => {
 });
 
 export const DELETE = handle(async (req, { params }) => {
-  await requireOwner(req);
+  const user = await requireOwner(req);
   const { id } = await params;
   // Check-then-delete in one transaction under the same per-business
   // advisory lock entry creation takes, so a concurrent entry using this
@@ -130,7 +181,7 @@ export const DELETE = handle(async (req, { params }) => {
   try {
     await withTransaction(async (client) => {
       const { rows } = await client.query(
-        "select business_id from items where id = $1",
+        "select business_id, name, unit, opening_stock from items where id = $1",
         [id]
       );
       if (!rows.length) fail(404, "Item not found.");
@@ -145,6 +196,16 @@ export const DELETE = handle(async (req, { params }) => {
         fail(409, "This item is used in past entries, so it cannot be deleted.");
       }
       await client.query("delete from items where id = $1", [id]);
+      // Same transaction as the delete (snapshot taken above).
+      await logActivity(client, user, {
+        action: "item.delete",
+        entityType: "item",
+        entityId: id,
+        entityLabel: rows[0].name,
+        businessId: rows[0].business_id,
+        summary: `${actorName(user)} deleted item "${rows[0].name}"`,
+        detail: `Unit ${rows[0].unit} · opening stock ${fmtQty(num(rows[0].opening_stock))}`,
+      });
     });
   } catch (err) {
     // Belt and braces: an FK violation here means an entry grabbed the

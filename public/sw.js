@@ -22,6 +22,7 @@ const SHELL_URLS = [
   "/party",
   "/settings",
   "/reports",
+  "/activities",
   "/manifest.json",
   "/icon.svg",
 ];

@@ -9,6 +9,7 @@ import {
   type CsvIssue,
   type ImportSummary,
 } from "@/lib/csv";
+import { actorName, logActivity } from "@/lib/server/activity";
 
 export const runtime = "nodejs";
 
@@ -29,7 +30,7 @@ export const runtime = "nodejs";
  * Pure inventory: no price fields are read or written.
  */
 export const POST = handle(async (req) => {
-  await requireOwner(req);
+  const user = await requireOwner(req);
   const body = await readBody(req);
   const businessId = reqString(body, "businessId", "Business is required.");
   const duplicateMode = body.duplicateMode === "skip" ? "skip" : "update";
@@ -40,7 +41,7 @@ export const POST = handle(async (req) => {
       `Too many rows. Import at most ${MAX_IMPORT_ROWS.toLocaleString("en-IN")} rows at a time.`
     );
   }
-  await requireBusiness(businessId);
+  const businessName = await requireBusiness(businessId);
 
   const { rows, issues } = validateImportRows(body.rows);
   const summary: ImportSummary = {
@@ -200,6 +201,44 @@ export const POST = handle(async (req) => {
       if (row.barcode) byBarcode.set(row.barcode, existing);
       summary.updated += 1;
     }
+
+    // One activity row for the whole import, same transaction: the
+    // per-item/category creates and updates inside are covered by
+    // this row's counts (not logged one by one). An import with no
+    // valid rows returns earlier and writes nothing, so it is not
+    // logged.
+    await logActivity(client, user, {
+      action: "import.csv",
+      entityType: "import",
+      entityId: businessId,
+      entityLabel: businessName,
+      businessId,
+      businessName,
+      summary:
+        `${actorName(user)} imported items from CSV · ${businessName} · ` +
+        `${summary.created + summary.updated} items ` +
+        `(${summary.created} new, ${summary.updated} updated)`,
+      detail: [
+        summary.skipped ? `${summary.skipped} rows skipped` : null,
+        summary.categoriesCreated
+          ? `${summary.categoriesCreated} ${summary.categoriesCreated === 1 ? "category" : "categories"} created: ${summary.categoryNames.join(", ")}`
+          : null,
+        summary.stockKept
+          ? `${summary.stockKept} opening stocks kept (items already in use)`
+          : null,
+        duplicateMode === "skip" ? "Duplicates skipped" : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      metadata: {
+        created: summary.created,
+        updated: summary.updated,
+        skipped: summary.skipped,
+        stockKept: summary.stockKept,
+        categoriesCreated: summary.categoriesCreated,
+        duplicateMode,
+      },
+    });
   });
 
   summary.issues.sort((a, b) => a.rowNumber - b.rowNumber);
