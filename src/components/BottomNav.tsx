@@ -48,6 +48,12 @@ const ICONS = {
       <circle cx="19" cy="18" r="1.6" fill="currentColor" stroke="none" />
     </>
   ),
+  activities: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
   settings: (
     <>
       <circle cx="12" cy="12" r="3.2" />
@@ -65,6 +71,8 @@ export default function BottomNav() {
     { href: "/entry", label: "Entries", icon: ICONS.entry, ownerOnly: false },
     { href: "/", label: "Stock", icon: ICONS.stock, ownerOnly: false },
     { href: "/items", label: "Items", icon: ICONS.items, ownerOnly: true },
+    // Owner-only audit trail; staff nav is unchanged (3 tabs).
+    { href: "/activities", label: "Activities", icon: ICONS.activities, ownerOnly: true },
     { href: "/settings", label: "Settings", icon: ICONS.settings, ownerOnly: false },
   ].filter((t) => permissions.isOwner || !t.ownerOnly);
 
@@ -80,7 +88,11 @@ export default function BottomNav() {
             <Link
               key={tab.href}
               href={tab.href}
-              className={`flex-1 min-h-[64px] pb-[env(safe-area-inset-bottom)] flex flex-col items-center justify-center gap-1 text-[length:calc(11px_*_var(--st-font-scale,1))] font-semibold ${
+              className={`flex-1 min-w-0 min-h-[64px] pb-[env(safe-area-inset-bottom)] flex flex-col items-center justify-center gap-1 ${
+                tabs.length > 5
+                  ? "text-[length:calc(10px_*_min(var(--st-font-scale,1),1.18))]"
+                  : "text-[length:calc(11px_*_var(--st-font-scale,1))]"
+              } font-semibold whitespace-nowrap ${
                 active ? "text-ink" : "text-faint"
               }`}
             >

@@ -90,6 +90,49 @@ NEVER print/log/commit credential values. DB creds only from `.env.local`.
   - Edit/delete (owner): recompute stock effect; block if result drives any item negative → 409.
 - No reset-demo endpoint in production. Test reset = seed script only.
 
+## Activity log (owner-only Activities tab)
+- `GET /api/activities` — owner ONLY (staff → 403, logged-out → 401).
+  Read-only: no POST/PATCH/DELETE exists, so log rows cannot be created,
+  edited or deleted through the API or UI. Retention: keep everything.
+  Params: `actor` (actor_user_id), `action` (group: `stock`,
+  `entry_changes`, `items`, `categories`, `parties`, `staff`, `import`,
+  `checks`, `login` — or an exact action id), `range`
+  (`today`|`week`|`all`, IST boundaries), `q` (free-text search),
+  `cursor` (keyset paging by id), `limit` (default 50, max 100).
+  Response `{ok, activities, nextCursor, total, actors}`; each row has
+  `createdAt` (server time; UI displays IST), `actorName`, `actorRole`,
+  `action`, `entityLabel`, `businessName`, plain-words `summary`,
+  what-changed `detail`, and `href` (tap target; null when the entity
+  no longer exists — checked server-side per row, so earlier rows for
+  a since-deleted entry/item/party/category/staff do not link to a
+  dead page; those rows carry `entityDeleted: true` and stay readable
+  from their snapshots). UI action chips filter Stock In
+  (`entry.stock_in`) and Stock Out (`entry.stock_out`) separately.
+- Table `activity_logs` (schema.sql, idempotent, no FKs — names/labels
+  are snapshotted so rows survive entity/staff deletion). No backfill:
+  logging starts when the table is created.
+- COMPULSORY LOGGING RULE: every successful mutation writes exactly
+  one activity row server-side in the SAME transaction (or same single
+  SQL statement) as the mutation, via `src/lib/server/activity.ts`
+  (`logActivity(client, user, event)` inside `withTransaction`, or
+  `activityInsertSql(...)` as a CTE fed by the mutation CTE). A logging
+  failure rolls the mutation back — never log fire-and-forget or after
+  responding. Actor identity comes from the session, never the body.
+  Covered: `entry.stock_in`, `entry.stock_out`, `entry.edit`,
+  `entry.delete`, `item|category|party|staff .create/.edit/.delete`
+  (staff edits include role/warehouse changes), `import.csv` (one row
+  per import with counts; per-item changes inside are covered by it),
+  `auth.login`, `auth.logout`. Not logged: theme/font-size (device
+  local), failed logins (`login_attempts` covers those), reads,
+  idempotent offline entry re-syncs (no new entry), imports with zero
+  valid rows (nothing written).
+- Transfer checker hook-in: when the check-submit endpoint lands, call
+  `logActivity(client, user, {action: "transfer_check.submit",
+  entityType: "entry", entityId, entityLabel: entryNumber, businessId,
+  summary: "<actor> checked OUT123 — matched|mismatch", detail: ...})`
+  as the last step of its transaction. The `checks` filter group and
+  the Activities UI already handle the action id.
+
 ## Pure-inventory migration (in schema.sql, idempotent)
 Applying `schema.sql` to a pre-Phase-4 database converts it in place:
 legacy purchase entries → `store_in`, legacy sale entries → `store_out`

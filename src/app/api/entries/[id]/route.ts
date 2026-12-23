@@ -14,6 +14,13 @@ import {
   type LineInput,
 } from "@/lib/server/entries";
 import type { EntryType } from "@/lib/types";
+import {
+  actorName,
+  entryCountText,
+  entryLinesText,
+  fmtQty,
+  logActivity,
+} from "@/lib/server/activity";
 
 export const runtime = "nodejs";
 
@@ -40,9 +47,16 @@ async function lockEntryBusiness(
 async function loadEntry(
   client: Client,
   id: string
-): Promise<{ entry: EntryRow; lines: LineInput[] }> {
+): Promise<{
+  entry: EntryRow;
+  lines: LineInput[];
+  businessName: string | null;
+  partyName: string | null;
+}> {
   const { rows } = await client.query(
     `select e.*,
+            (select name from businesses b where b.id = e.business_id) as business_name,
+            (select name from parties p where p.id = e.party_id) as party_name,
             coalesce(
               (select json_agg(json_build_object('itemId', l.item_id, 'qty', l.qty)
                                order by l.id)
@@ -53,15 +67,21 @@ async function loadEntry(
     [id]
   );
   if (!rows.length) fail(404, "Entry not found.");
-  const row = rows[0] as EntryRow & { lines: { itemId: string; qty: number }[] };
+  const row = rows[0] as EntryRow & {
+    lines: { itemId: string; qty: number }[];
+    business_name: string | null;
+    party_name: string | null;
+  };
   return {
     entry: row,
     lines: row.lines.map((l) => ({ itemId: l.itemId, qty: Number(l.qty) })),
+    businessName: row.business_name ?? null,
+    partyName: row.party_name ?? null,
   };
 }
 
 export const PATCH = handle(async (req, { params }) => {
-  await requireOwner(req);
+  const user = await requireOwner(req);
   const { id } = await params;
   const body = await readBody(req);
 
@@ -69,7 +89,12 @@ export const PATCH = handle(async (req, { params }) => {
     const businessId = await lockEntryBusiness(client, id);
     if (!businessId) fail(404, "Entry not found.");
 
-    const { entry: existing, lines: existingLines } = await loadEntry(client, id);
+    const {
+      entry: existing,
+      lines: existingLines,
+      businessName,
+      partyName: existingPartyName,
+    } = await loadEntry(client, id);
 
     if (
       typeof body.businessId === "string" &&
@@ -170,6 +195,60 @@ export const PATCH = handle(async (req, { params }) => {
       ]
     );
     const row = written.rows[0] as { entry: EntryRow };
+
+    // What-changed summary for the activity log (same transaction).
+    const typeLabel = (t: EntryType) =>
+      t === "store_in" ? "Stock In" : "Stock Out";
+    const changes: string[] = [];
+    if (existing.type !== type)
+      changes.push(`Type: ${typeLabel(existing.type)} → ${typeLabel(type)}`);
+    if (existing.number !== number)
+      changes.push(`Number: ${existing.number} → ${number}`);
+    if (existing.party_id !== partyId)
+      changes.push(
+        `Party: ${existingPartyName ?? "none"} → ${v.partyName ?? "none"}`
+      );
+    const oldDate = new Date(existing.date).toISOString();
+    if (oldDate !== new Date(date).toISOString())
+      changes.push("Date changed");
+    if ((existing.note ?? "") !== note) changes.push("Note changed");
+    const qtyOf = (ls: LineInput[], itemId: string) =>
+      ls.filter((l) => l.itemId === itemId).reduce((sum, l) => sum + l.qty, 0);
+    for (const itemId of affected) {
+      const before = qtyOf(existingLines, itemId);
+      const after = qtyOf(lines, itemId);
+      if (before !== after) {
+        const name = v.items.get(itemId)?.name ?? "Item";
+        changes.push(
+          before === 0
+            ? `Added ${name} × ${fmtQty(after)}`
+            : after === 0
+              ? `Removed ${name} × ${fmtQty(before)}`
+              : `${name}: ${fmtQty(before)} → ${fmtQty(after)}`
+        );
+      }
+    }
+    const counts = entryCountText(lines);
+    await logActivity(client, user, {
+      action: "entry.edit",
+      entityType: "entry",
+      entityId: id,
+      entityLabel: number,
+      businessId,
+      businessName,
+      summary:
+        `${actorName(user)} edited ${typeLabel(type)} ${number}` +
+        ` · ${businessName ?? businessId} · ${counts.text}`,
+      detail: changes.length ? changes.join(" · ") : "Saved with no changes",
+      metadata: {
+        entryType: type,
+        number,
+        beforeNumber: existing.number,
+        itemCount: counts.itemCount,
+        totalQty: counts.totalQty,
+        changes,
+      },
+    });
     return serializeEntry(row.entry, lines);
   });
 
@@ -177,14 +256,15 @@ export const PATCH = handle(async (req, { params }) => {
 });
 
 export const DELETE = handle(async (req, { params }) => {
-  await requireOwner(req);
+  const user = await requireOwner(req);
   const { id } = await params;
 
   await withTransaction(async (client) => {
     const businessId = await lockEntryBusiness(client, id);
     if (!businessId) fail(404, "Entry not found.");
 
-    const { entry: existing, lines } = await loadEntry(client, id);
+    const { entry: existing, lines, businessName, partyName } =
+      await loadEntry(client, id);
     const itemIds = [...new Set(lines.map((l) => l.itemId))];
     const available = await availableStockMap(client, itemIds);
     const qtyByItem = new Map<string, number>();
@@ -203,7 +283,47 @@ export const DELETE = handle(async (req, { params }) => {
         );
       }
     }
+    // Item names for the log snapshot, before the entry goes away.
+    const nameRows = itemIds.length
+      ? (
+          await client.query(
+            "select id, name from items where id = any($1::text[])",
+            [itemIds]
+          )
+        ).rows
+      : [];
+    const itemNames = new Map<string, string>(
+      nameRows.map((r: { id: string; name: string }) => [r.id, r.name])
+    );
     await client.query("delete from entries where id = $1", [id]);
+    // Same transaction as the delete.
+    const counts = entryCountText(lines);
+    await logActivity(client, user, {
+      action: "entry.delete",
+      entityType: "entry",
+      entityId: id,
+      entityLabel: existing.number,
+      businessId,
+      businessName,
+      summary:
+        `${actorName(user)} deleted ${
+          existing.type === "store_in" ? "Stock In" : "Stock Out"
+        } ${existing.number} · ${businessName ?? businessId} · ${counts.text}`,
+      detail: [
+        partyName ? `Party: ${partyName}` : null,
+        `Was added by ${existing.added_by}`,
+        entryLinesText(lines, (itemId) => itemNames.get(itemId)),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      metadata: {
+        entryType: existing.type,
+        number: existing.number,
+        itemCount: counts.itemCount,
+        totalQty: counts.totalQty,
+        addedBy: existing.added_by,
+      },
+    });
   });
 
   return NextResponse.json({ ok: true });

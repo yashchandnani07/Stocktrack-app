@@ -311,7 +311,7 @@ const KNOWN_TABLE_ORDER = [
   "users", "entries", "entry_lines", "entry_checks",
   "entry_check_lines", "entry_counters",
 ];
-const SKIP_TABLES = new Set(["sessions", "login_attempts"]);
+const SKIP_TABLES = new Set(["sessions", "login_attempts", "activity_logs"]);
 
 function splitSql(sql) {
   const stmts = [];

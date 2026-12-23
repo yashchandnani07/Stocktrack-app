@@ -167,7 +167,7 @@ try {
   await client.query("begin");
   if (reset) {
     await client.query(
-      "truncate login_attempts, sessions, entry_check_lines, entry_checks, entry_lines, entries, entry_counters, users, staff, parties, items, categories, businesses cascade"
+      "truncate activity_logs, login_attempts, sessions, entry_check_lines, entry_checks, entry_lines, entries, entry_counters, users, staff, parties, items, categories, businesses cascade"
     );
   }
   for (const b of businesses) {

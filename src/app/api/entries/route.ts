@@ -13,6 +13,12 @@ import {
   type EntryRow,
 } from "@/lib/server/entries";
 import type { EntryType } from "@/lib/types";
+import {
+  actorName,
+  entryCountText,
+  entryLinesText,
+  logActivity,
+} from "@/lib/server/activity";
 
 export const runtime = "nodejs";
 
@@ -168,6 +174,41 @@ export const POST = handle(async (req) => {
       entry: EntryRow;
       next_number: number;
     };
+    // Activity log, same transaction as the entry write: a logging
+    // failure rolls the entry back. (The idempotent-duplicate path
+    // above returns earlier and is NOT logged again — no new entry
+    // was created.) Log time is server time, even for an offline
+    // entry whose own date is in the past; that date is kept in
+    // metadata.
+    const counts = entryCountText(lines);
+    const warehouse = v.businessName ?? businessId;
+    await logActivity(client, user, {
+      action: type === "store_in" ? "entry.stock_in" : "entry.stock_out",
+      entityType: "entry",
+      entityId: id,
+      entityLabel: number,
+      businessId,
+      businessName: v.businessName,
+      summary:
+        `${actorName(user)} ${type === "store_in" ? "stocked in" : "stocked out"}` +
+        ` · ${warehouse} · ${number} · ${counts.text}`,
+      detail: [
+        v.partyName ? `Party: ${v.partyName}` : null,
+        entryLinesText(lines, (itemId) => v.items.get(itemId)?.name),
+        note ? `Note: ${note}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      metadata: {
+        entryType: type,
+        number,
+        itemCount: counts.itemCount,
+        totalQty: counts.totalQty,
+        partyId,
+        entryDate: date,
+        offlineSync: Boolean(clientId),
+      },
+    });
     return {
       duplicate: false,
       entry: serializeEntry(row.entry, lines),

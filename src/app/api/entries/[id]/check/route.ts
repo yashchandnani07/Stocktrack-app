@@ -12,6 +12,7 @@ import {
   type CheckRow,
 } from "@/lib/server/checks";
 import { checkLine, roundQty, summarizeCheck } from "@/lib/transferCheck";
+import { actorName, fmtQty, logActivity } from "@/lib/server/activity";
 
 export const runtime = "nodejs";
 
@@ -342,6 +343,39 @@ export const POST = handle(async (req, { params }) => {
       ]
     );
     const row = (written.rows[0] as { chk: Record<string, unknown> }).chk;
+
+    // Activity log, same transaction as the check write, last step
+    // before commit: a logging failure rolls the check back. (The
+    // idempotent-duplicate path above returns earlier and is NOT
+    // logged again — no new check was recorded.)
+    const diffText = lines
+      .filter((l) => l.sentQty !== l.receivedQty)
+      .map(
+        (l) =>
+          `${l.name}: sent ${fmtQty(l.sentQty)} ${l.unit}, ` +
+          `received ${fmtQty(l.receivedQty)} ${l.unit}`
+      )
+      .join(" · ");
+    await logActivity(client, user, {
+      action: "transfer_check.submit",
+      entityType: "entry",
+      entityId: entry.id,
+      entityLabel: entry.number,
+      businessId: entry.business_id,
+      businessName: entry.business_name,
+      summary: `${actorName(user)} checked ${entry.number} — ${summary.status}`,
+      detail:
+        summary.status === "matched"
+          ? `${lines.length} item${lines.length === 1 ? "" : "s"} received as sent`
+          : diffText,
+      metadata: {
+        checkId,
+        result: summary.status,
+        number: entry.number,
+        itemCount: lines.length,
+      },
+    });
+
     return {
       duplicate: false,
       check: serializeCheck({

@@ -175,9 +175,9 @@ try {
   );
   const nav = await navLabels();
   check(
-    "owner: bottom nav 5 tabs",
-    nav.length === 5 &&
-      ["Party", "Entries", "Stock", "Items", "Settings"].every((x) =>
+    "owner: bottom nav 6 tabs (incl. Activities)",
+    nav.length === 6 &&
+      ["Party", "Entries", "Stock", "Items", "Activities", "Settings"].every((x) =>
         nav.some(([label]) => label === x)
       ),
     JSON.stringify(nav)

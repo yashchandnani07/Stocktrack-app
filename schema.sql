@@ -235,6 +235,44 @@ create index if not exists items_business_name_idx
   on items (business_id, name);
 
 -- ---------------------------------------------------------------------------
+-- Activity log (audit trail) for the owner-only Activities tab.
+-- One row per successful mutation (entry/item/category/party/staff
+-- create-edit-delete, CSV import, transfer check, login/logout),
+-- written server-side in the SAME transaction (or same single SQL
+-- statement) as the mutation — see src/lib/server/activity.ts. A
+-- logging failure therefore rolls the mutation back; the log cannot
+-- be bypassed from the UI, and there is no update/delete path for
+-- these rows anywhere in the API or UI. Retention: keep everything.
+-- Deliberately NO foreign keys: actor/entity/warehouse names are
+-- snapshotted as text so a row stays readable after the entry, item
+-- or staff row it describes is deleted. Pure inventory: quantities
+-- only, no money fields. No backfill — logging starts when this
+-- table is created.
+-- ---------------------------------------------------------------------------
+create table if not exists activity_logs (
+  id            bigint generated always as identity primary key,
+  -- clock_timestamp(): the actual insert moment (now() would be the
+  -- transaction start). Displayed in IST by the Activities tab.
+  created_at    timestamptz not null default clock_timestamp(),
+  actor_user_id text not null,             -- login id (snapshot, no FK)
+  actor_name    text not null,             -- display name at the time
+  actor_role    text not null check (actor_role in ('owner', 'staff')),
+  action        text not null,             -- e.g. entry.stock_out, item.edit
+  entity_type   text,                      -- entry/item/category/party/staff/import/auth/transfer_check
+  entity_id     text,                      -- snapshot, no FK (survives delete)
+  entity_label  text,                      -- entry number / item name / ...
+  business_id   text,                      -- warehouse id snapshot, no FK
+  business_name text,                      -- warehouse name snapshot
+  summary       text not null,             -- plain-words line for the owner
+  detail        text not null default '',  -- what changed / line items
+  metadata      jsonb not null default '{}'::jsonb
+);
+create index if not exists activity_logs_created_idx
+  on activity_logs (created_at desc, id desc);
+create index if not exists activity_logs_actor_idx
+  on activity_logs (actor_user_id, id desc);
+create index if not exists activity_logs_action_idx
+  on activity_logs (action, id desc);
 -- Transfer checker: receiver verification of a Stock Out entry.
 -- Stock Out from the godown is mostly a transfer (e.g. GD to Manora):
 -- the receiver counts what actually arrived and records it here.

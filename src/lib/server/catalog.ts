@@ -15,9 +15,14 @@ export async function validateCategory(
   }
 }
 
-export async function requireBusiness(businessId: string): Promise<void> {
-  const rows = await query("select id from businesses where id = $1", [businessId]);
+/** Returns the warehouse name (activity-log snapshot) or fails 400. */
+export async function requireBusiness(businessId: string): Promise<string> {
+  const rows = await query<{ name: string }>(
+    "select name from businesses where id = $1",
+    [businessId]
+  );
   if (!rows.length) fail(400, "Business not found.");
+  return rows[0].name;
 }
 
 /**

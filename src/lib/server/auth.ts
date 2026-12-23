@@ -7,6 +7,12 @@ import {
 import { promisify } from "node:util";
 import { query } from "./db";
 import { fail } from "./http";
+import {
+  activityInsertSql,
+  activityParams,
+  actorName,
+  type ActivityActor,
+} from "./activity";
 
 const scryptAsync = promisify(scrypt) as (
   password: string,
@@ -62,18 +68,42 @@ function tokenHash(token: string): string {
  */
 export async function createSession(
   userId: string,
-  clearAttemptsFor?: string
+  clearAttemptsFor?: string,
+  /** When given (successful login), the auth.login activity row is
+   *  written in the SAME statement as the session insert: login can
+   *  never succeed without its log row. */
+  logActor?: ActivityActor
 ): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+  const logParams = logActor
+    ? activityParams(logActor, {
+        action: "auth.login",
+        entityType: "auth",
+        entityId: logActor.id,
+        entityLabel: actorName(logActor),
+        summary: `${actorName(logActor)} logged in`,
+      })
+    : [];
   if (clearAttemptsFor) {
     await query(
       `with cleared as (
          delete from login_attempts where login_id = $4 returning 1
-       )
-       insert into sessions (token_hash, user_id, expires_at)
-       values ($1, $2, $3)`,
-      [tokenHash(token), userId, expires.toISOString(), clearAttemptsFor]
+       ), session as (
+         insert into sessions (token_hash, user_id, expires_at)
+         values ($1, $2, $3) returning user_id
+       )${logActor ? `, logged as (${activityInsertSql(5, "session")})` : ""}
+       select user_id from session`,
+      [tokenHash(token), userId, expires.toISOString(), clearAttemptsFor, ...logParams]
+    );
+  } else if (logActor) {
+    await query(
+      `with session as (
+         insert into sessions (token_hash, user_id, expires_at)
+         values ($1, $2, $3) returning user_id
+       ), logged as (${activityInsertSql(4, "session")})
+       select user_id from session`,
+      [tokenHash(token), userId, expires.toISOString(), ...logParams]
     );
   } else {
     await query(
@@ -110,9 +140,33 @@ export function readSessionToken(req: Request): string | null {
   return null;
 }
 
-export async function deleteSession(req: Request): Promise<void> {
+export async function deleteSession(
+  req: Request,
+  /** When the caller resolved the session user, the auth.logout
+   *  activity row is written in the SAME statement as the session
+   *  delete (only if a session row actually went away). */
+  logActor?: ActivityActor | null
+): Promise<void> {
   const token = readSessionToken(req);
-  if (token) {
+  if (!token) return;
+  if (logActor) {
+    await query(
+      `with deleted as (
+         delete from sessions where token_hash = $1 returning user_id
+       ), logged as (${activityInsertSql(2, "deleted")})
+       select user_id from deleted`,
+      [
+        tokenHash(token),
+        ...activityParams(logActor, {
+          action: "auth.logout",
+          entityType: "auth",
+          entityId: logActor.id,
+          entityLabel: actorName(logActor),
+          summary: `${actorName(logActor)} logged out`,
+        }),
+      ]
+    );
+  } else {
     await query("delete from sessions where token_hash = $1", [tokenHash(token)]);
   }
 }

@@ -99,7 +99,7 @@ export const POST = handle(async (req) => {
   // bootstrap fetch. If bootstrap somehow fails, still log in and let
   // the client refetch it.
   const [token, bootstrap] = await Promise.all([
-    createSession(user.id, id),
+    createSession(user.id, id, user), // + auth.login activity row, same statement
     buildBootstrap(user).catch(() => null),
   ]);
 
